@@ -2,6 +2,8 @@ import { APIFY_STORE_URL } from "@/lib/links";
 import { initialProgress } from "@/lib/scanner";
 import ScanForm from "./components/ScanForm";
 import WaitlistForm from "./components/WaitlistForm";
+import LaunchPassForm from "./components/LaunchPassForm";
+import { launchPassPriceUsd } from "@/lib/launchpass";
 
 export default function Home() {
   const checks = initialProgress("passive");
@@ -34,6 +36,8 @@ export default function Home() {
         Scanning lots of sites, or calling it from an AI agent? The same checks run on the{" "}
         <a href={APIFY_STORE_URL}>Apify Store</a>, paid per scan.
       </p>
+
+      <LaunchPassForm priceUsd={launchPassPriceUsd()} source="landing" />
 
       <WaitlistForm />
 

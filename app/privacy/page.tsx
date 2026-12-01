@@ -59,6 +59,16 @@ export default function PrivacyPage() {
         </div>
         <div className="item">
           <div>
+            <div className="t">Launch Pass reservations</div>
+            <div className="d">
+              If you reserve a Launch Pass we store your email address, the price shown, and the
+              scanned URL when you reserved from a report. Nothing is charged; kept until you ask us
+              to delete it.
+            </div>
+          </div>
+        </div>
+        <div className="item">
+          <div>
             <div className="t">Abuse-prevention log</div>
             <div className="d">
               For rate limiting and abuse handling we log a hashed form of the requester&rsquo;s IP
@@ -80,8 +90,8 @@ export default function PrivacyPage() {
       <h2 className="section-title">Retention</h2>
       <p className="muted">
         Anonymous scan reports are automatically deleted after 30 days. Monitor configuration and
-        history are kept while the monitor exists; waitlist emails are kept until you ask for
-        deletion. Ask, and we&rsquo;ll delete your data — contact below.
+        history are kept while the monitor exists; waitlist emails and Launch Pass reservations
+        are kept until you ask for deletion. Ask, and we&rsquo;ll delete your data — contact below.
       </p>
 
       <h2 className="section-title">Chrome extension</h2>
@@ -99,6 +109,8 @@ export default function PrivacyPage() {
       <h2 className="section-title">Cookies and tracking</h2>
       <p className="muted">
         We do not use advertising or cross-site tracking cookies, and we do not sell personal data.
+        We count page views with Vercel Web Analytics, which sets no cookies. Report and monitor
+        links are sent to it without their ids or query strings.
       </p>
 
       <h2 className="section-title">Site owners: opt out / abuse</h2>

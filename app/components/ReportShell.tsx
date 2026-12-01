@@ -3,6 +3,7 @@
 import { memo, useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 import MonitorCta from "./MonitorCta";
+import LaunchPassForm from "./LaunchPassForm";
 
 // Memoized: a parent re-render must not re-apply innerHTML, or the portal slot and tilt targets get replaced.
 const StaticHtml = memo(function StaticHtml({ html }: { html: string }) {
@@ -10,7 +11,16 @@ const StaticHtml = memo(function StaticHtml({ html }: { html: string }) {
 });
 
 /** Renders the server-built report HTML and layers on counters, 3D tilt and the monitoring form. */
-export default function ReportShell({ html, url }: { html: string; url: string }) {
+export default function ReportShell({
+  html,
+  url,
+  launchPassPriceUsd,
+}: {
+  html: string;
+  url: string;
+  /** Shows the Launch Pass reservation under the monitoring form when set. */
+  launchPassPriceUsd?: number;
+}) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
 
   useEffect(() => {
@@ -57,7 +67,17 @@ export default function ReportShell({ html, url }: { html: string; url: string }
   return (
     <>
       <StaticHtml html={html} />
-      {slot ? createPortal(<MonitorCta url={url} />, slot) : null}
+      {slot
+        ? createPortal(
+            <>
+              <MonitorCta url={url} />
+              {launchPassPriceUsd ? (
+                <LaunchPassForm priceUsd={launchPassPriceUsd} source="report" url={url} />
+              ) : null}
+            </>,
+            slot,
+          )
+        : null}
     </>
   );
 }
