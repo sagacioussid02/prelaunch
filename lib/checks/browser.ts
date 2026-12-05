@@ -400,14 +400,18 @@ function collectMetrics(isMobile: boolean) {
     const r = el.getBoundingClientRect();
     return ` (${Math.round(r.width)}×${Math.round(r.height)}px)`;
   };
+  // The screen's width. On a phone, innerWidth grows to fit content that is
+  // too wide (the page zooms out), so it can't show the overflow; the layout
+  // viewport (clientWidth) stays at the device width.
+  const screenW = de.clientWidth || window.innerWidth;
   // Elements wider than the screen whose parent fits: the ones to fix.
   const overflowing: Element[] = [];
-  if (de.scrollWidth > window.innerWidth + 1) {
+  if (de.scrollWidth > screenW + 1) {
     for (const el of Array.from(document.body?.querySelectorAll("*") ?? []).slice(0, 3000)) {
       const r = el.getBoundingClientRect();
-      if (r.width === 0 || r.right <= window.innerWidth + 1) continue;
+      if (r.width === 0 || r.right <= screenW + 1) continue;
       const parent = el.parentElement;
-      if (parent && parent !== document.body && parent.getBoundingClientRect().right > window.innerWidth + 1) continue;
+      if (parent && parent !== document.body && parent.getBoundingClientRect().right > screenW + 1) continue;
       overflowing.push(el);
       if (overflowing.length >= MAX_SAMPLES) break;
     }
@@ -444,8 +448,8 @@ function collectMetrics(isMobile: boolean) {
   const pl = (window as unknown as { __pl?: { lcp: number; cls: number } }).__pl;
   return {
     scrollWidth: de.scrollWidth,
-    innerWidth: window.innerWidth,
-    overflowX: de.scrollWidth > window.innerWidth + 1,
+    innerWidth: screenW,
+    overflowX: de.scrollWidth > screenW + 1,
     hasViewportMeta: !!document.querySelector("meta[name=viewport]"),
     htmlLang: !!de.getAttribute("lang"),
     h1Count: document.querySelectorAll("h1").length,
