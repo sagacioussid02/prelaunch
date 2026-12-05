@@ -14,9 +14,10 @@ import {
 import { logScanRequest } from "@/lib/scanlog";
 import { normalizeUrl } from "@/lib/scanner";
 import type { ScanMode } from "@/lib/checks/types";
+import { parseHostPlan } from "@/lib/checks/types";
 
 /**
- * POST /api/scan { url, mode? }
+ * POST /api/scan { url, mode?, plan? }
  *
  * Behavior:
  * - Returns the report id immediately; the scan runs in the background and
@@ -24,6 +25,8 @@ import type { ScanMode } from "@/lib/checks/types";
  *   issue #4). A scan that overruns its deadline, or whose function is
  *   frozen anyway, ends as "failed" with a readable reason (lib/jobs.ts,
  *   lib/scanstatus.ts).
+ * - plan (optional) is the Vercel plan the site runs on, which sets how the
+ *   launch traffic forecast is graded (issue #61).
  * - mode defaults to "passive" (anonymous, read-only). "full" requires the
  *   ownership-proof flow (deploy-hook integration, v2) — accepted here only
  *   with an owner token header in prototype.
@@ -80,7 +83,7 @@ export async function POST(req: NextRequest) {
     });
   }
 
-  const body = (await req.json().catch(() => null)) as { url?: string; mode?: ScanMode } | null;
+  const body = (await req.json().catch(() => null)) as { url?: string; mode?: ScanMode; plan?: string } | null;
   if (!body?.url) {
     await logScanRequest({ ip, outcome: "invalid" });
     return new NextResponse("missing url", { status: 400 });
@@ -128,7 +131,9 @@ export async function POST(req: NextRequest) {
   // Concurrency-counted so one caller can't exhaust CPU/network with parallel scans.
   inFlight++;
   try {
-    const job = await startScanJob(body.url, mode, id);
+    // Issue #61: the Vercel plan the person picked ("hobby" | "pro" |
+    // "enterprise"); anything else means "not sure".
+    const job = await startScanJob(body.url, mode, id, { hostPlan: parseHostPlan(body.plan) });
     keepAlive(
       job.done.finally(() => {
         inFlight--;

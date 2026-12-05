@@ -6,6 +6,38 @@ const BROWSER_FILES = [
   "./node_modules/playwright-core/**",
 ];
 
+// Issue #68: Prelaunch's own site must pass its own security-headers check.
+// Next.js hydrates with inline scripts and the report uses inline styles, so
+// script-src and style-src allow 'unsafe-inline'; everything else is locked
+// to this origin. vercel.live (and its Pusher socket) is allowed so the
+// Vercel Toolbar keeps working on preview deployments. Dev mode adds
+// 'unsafe-eval' for React's error overlay.
+const isDev = process.env.NODE_ENV !== "production";
+const CONTENT_SECURITY_POLICY = [
+  "default-src 'self'",
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""} https://vercel.live`,
+  "style-src 'self' 'unsafe-inline'",
+  "img-src 'self' data: blob: https://vercel.live https://vercel.com",
+  "font-src 'self' data: https://vercel.live https://assets.vercel.com",
+  "connect-src 'self' https://vercel.live wss://ws-us3.pusher.com",
+  "frame-src https://vercel.live",
+  "frame-ancestors 'none'",
+  "base-uri 'self'",
+  "form-action 'self'",
+  "object-src 'none'",
+].join("; ");
+
+const SECURITY_HEADERS = [
+  { key: "Content-Security-Policy", value: CONTENT_SECURITY_POLICY },
+  { key: "X-Frame-Options", value: "DENY" },
+  { key: "X-Content-Type-Options", value: "nosniff" },
+  { key: "Referrer-Policy", value: "strict-origin-when-cross-origin" },
+  {
+    key: "Permissions-Policy",
+    value: "camera=(), microphone=(), geolocation=(), payment=(), usb=(), browsing-topics=()",
+  },
+];
+
 const nextConfig: NextConfig = {
   // Domain is parameterized — attached only after Sidd's explicit go-ahead.
   // Prototype deploys to a private *.vercel.app with Deployment Protection on.
@@ -34,6 +66,7 @@ const nextConfig: NextConfig = {
   async headers() {
     const noindex = [{ key: "X-Robots-Tag", value: "noindex, nofollow" }];
     return [
+      { source: "/:path*", headers: SECURITY_HEADERS },
       { source: "/api/:path*", headers: noindex },
       { source: "/r/:path*", headers: noindex },
       { source: "/m/:path*", headers: noindex },

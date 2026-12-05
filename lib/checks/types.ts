@@ -17,12 +17,27 @@ import type { SurgeForecast } from "../surge/model.ts";
 
 export type Severity = "blocker" | "warning" | "info";
 export type ScanMode = "passive" | "full";
+/**
+ * The Vercel plan the person says the site runs on (issue #61). It can't be
+ * detected from outside, so it is optional: when it's missing the traffic
+ * forecast doesn't assume Hobby's hard limits apply.
+ */
+export type HostPlan = "hobby" | "pro" | "enterprise";
+export const HOST_PLANS: readonly HostPlan[] = ["hobby", "pro", "enterprise"];
+
+/** Accepts "hobby" | "pro" | "enterprise" (any case); anything else is "not sure". */
+export function parseHostPlan(value: unknown): HostPlan | undefined {
+  const v = typeof value === "string" ? value.trim().toLowerCase() : "";
+  return (HOST_PLANS as readonly string[]).includes(v) ? (v as HostPlan) : undefined;
+}
 
 export interface ScanContext {
   /** Normalized target origin, e.g. "https://app.example.com" */
   target: string;
   /** "passive" for anonymous scans, "full" behind ownership proof */
   mode: ScanMode;
+  /** Vercel plan the person chose for this scan; undefined = not sure */
+  hostPlan?: HostPlan;
   /** Shared per-scan state (fetched pages, headers) to avoid duplicate GETs */
   cache: Map<string, CachedResponse>;
   /** Scan id, used to name saved artifacts such as screenshots */
@@ -71,12 +86,22 @@ export interface CheckProgress {
   outcome?: CheckOutcome;
   /** Why a check failed or did not run, in plain language */
   reason?: string;
+  /**
+   * True for a check skipped because it runs only in a site-owner scan
+   * (issue #63). Older stored results lack it; use isOwnerOnlySkip().
+   */
+  ownerOnly?: boolean;
   findingCount?: number;
   worst?: Severity;
   ms?: number;
 }
 
 export type CheckOutcome = "passed" | "issues" | "failed" | "not_run";
+
+/** True when a progress entry is a check skipped because it needs a site-owner scan. */
+export function isOwnerOnlySkip(p: CheckProgress): boolean {
+  return p.outcome === "not_run" && (p.ownerOnly === true || /site-owner scan/i.test(p.reason ?? ""));
+}
 
 /** Outcome of a progress entry, derived for results stored before `outcome` existed. */
 export function checkOutcome(p: CheckProgress): CheckOutcome | undefined {
@@ -138,6 +163,8 @@ export interface ScanResult {
   id: string;
   url: string;
   mode: ScanMode;
+  /** Vercel plan the person chose for this scan (issue #61); absent = not sure */
+  hostPlan?: HostPlan;
   status: "running" | "done" | "failed";
   startedAt: string;
   finishedAt?: string;

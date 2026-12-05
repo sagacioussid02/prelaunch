@@ -12,12 +12,19 @@
  * (lib/surge/model.ts) and grades it.
  *
  * The grade always uses the same launch size (DEFAULT_VISITORS visitors x
- * DEFAULT_PAGES_PER_VISITOR pages, on Hobby) so scans and deploy-monitor
- * diffs stay comparable; the full forecast is stored on the scan result
- * for the report to recompute at other sizes.
+ * DEFAULT_PAGES_PER_VISITOR pages) so scans and deploy-monitor diffs stay
+ * comparable; the full forecast is stored on the scan result for the
+ * report to recompute at other sizes.
+ *
+ * Issue #61: the plan can't be seen from outside, so the person picks it
+ * when they scan. Only on Hobby does running out of an included amount
+ * stop the site (a blocker). On Pro the same traffic is billed, so the
+ * extra cost is reported as info; Enterprise contracts set their own
+ * amounts. When the plan isn't given, Hobby's limits are reported as
+ * "if you're on Hobby" warnings, never as a blocker.
  */
 
-import type { Check, Finding, ScanContext } from "./types.ts";
+import type { Check, Finding, HostPlan, ScanContext } from "./types.ts";
 import { CheckNotRun, cachedGet } from "./types.ts";
 import { getBrowserAvailability, getSession } from "./browser.ts";
 import type { PageSnapshot } from "./browser.ts";
@@ -70,6 +77,11 @@ function amount(resource: Resource, n: number): string {
   return `${roughly(n)} ${unit}`;
 }
 
+function usd(n: number): string {
+  if (n >= 100) return "$" + Math.round(n).toLocaleString("en-US");
+  return "$" + (Number.isInteger(n) ? String(n) : n.toFixed(2));
+}
+
 function pct(share: number): string {
   return `${Math.round(share * 100)}%`;
 }
@@ -78,19 +90,115 @@ function f(severity: Finding["severity"], title: string, location: string, fix: 
   return { checkId: ID, severity, title, location, fix, ...(fixLink ? { fixLink } : {}) };
 }
 
+export interface GradeOptions {
+  /** Vercel plan the person chose; undefined = not sure */
+  plan?: HostPlan;
+  /** The same launch projected on Pro, for the cost line */
+  pro?: Projection;
+}
+
+/** Credit-adjusted cost of the same launch on Pro, for "on Pro it's billed instead" lines. */
+function proCostLine(pro: Projection | undefined): string {
+  if (!pro) return "on Pro the same traffic is billed instead";
+  const extra = Math.max(0, Math.round((pro.estimatedMonthlyUsd - VERCEL_PRO.monthlyBaseUsd) * 100) / 100);
+  return extra > 0
+    ? `on Pro the same traffic is billed instead, about ${usd(extra)} on top of the ${usd(VERCEL_PRO.monthlyBaseUsd)} a month`
+    : `on Pro (${usd(VERCEL_PRO.monthlyBaseUsd)} a month) it fits in the included usage`;
+}
+
+/**
+ * Findings that compare the launch with Hobby's included amounts. `sure` is
+ * true when the person said the site is on Hobby; otherwise the comparison
+ * is worded as a condition and never blocks (issue #61).
+ */
+function hobbyLimitFindings(
+  target: string,
+  graded: Projection,
+  onVercel: boolean,
+  sure: boolean,
+  size: string,
+  pro: Projection | undefined,
+): Finding[] {
+  const out: Finding[] = [];
+  const visitors = roughly(graded.visitors);
+  const scaling = graded.rows.filter((r) => RESOURCES[r.resource].scalesWithVisitors && r.share != null);
+  const over = scaling.filter((r) => (r.share ?? 0) >= 1).sort((a, b) => (a.capacityVisitors ?? 0) - (b.capacityVisitors ?? 0));
+  const half = scaling.filter((r) => (r.share ?? 0) >= 0.5 && (r.share ?? 0) < 1);
+  const overSeverity: Finding["severity"] = !onVercel ? "info" : sure ? "blocker" : "warning";
+  const halfSeverity: Finding["severity"] = onVercel && sure ? "warning" : "info";
+  const pickPlan = sure ? "" : " Pick your Vercel plan when you scan and this is graded for that plan.";
+
+  if (over.length) {
+    const first: ResourceForecast = over[0];
+    const also = over.slice(1).map((r) => r.label);
+    out.push(
+      f(
+        overSeverity,
+        sure || !onVercel
+          ? `At ${visitors} launch visitors, the site would pass Vercel Hobby's ${first.label} limit`
+          : `If the site is on Vercel Hobby, ${visitors} launch visitors would pass its ${first.label} limit`,
+        `${amount(first.resource, first.usage)} of ${amount(first.resource, first.included ?? 0)} a month for ${size}; ` +
+          `the limit runs out at about ${roughly(first.capacityVisitors ?? 0)} visitors` +
+          (also.length ? `. Also over: ${also.join(", ")}` : ""),
+        `${LIMIT_FIX[first.resource]} Hobby can't buy more, so Vercel would limit the site for the rest of the month; ${proCostLine(pro)}.${pickPlan}`,
+        PRICING_LINK,
+      ),
+    );
+  }
+  if (half.length) {
+    out.push(
+      f(
+        halfSeverity,
+        sure || !onVercel
+          ? `At ${visitors} launch visitors, the site would use over half of Vercel Hobby's ${half.map((r) => r.label).join(" and ")}`
+          : `If the site is on Vercel Hobby, ${visitors} launch visitors would use over half of its ${half.map((r) => r.label).join(" and ")}`,
+        half.map((r) => `${r.label}: ${pct(r.share ?? 0)} (${amount(r.resource, r.usage)} of ${amount(r.resource, r.included ?? 0)})`).join("; "),
+        LIMIT_FIX[half[0].resource] + pickPlan,
+        PRICING_LINK,
+      ),
+    );
+  }
+
+  const images = graded.rows.find((r) => r.resource === "imageTransformations");
+  if (images?.share != null && images.share >= 0.5) {
+    out.push(
+      f(
+        halfSeverity,
+        `One page alone uses ${pct(images.share)} of Vercel Hobby's monthly image transformations`,
+        `${roughly(images.usage)} distinct optimized images on ${target}`,
+        LIMIT_FIX.imageTransformations + pickPlan,
+        "https://vercel.com/docs/image-optimization/limits-and-pricing",
+      ),
+    );
+  }
+  return out;
+}
+
 /**
  * Turns a forecast into graded findings. Pure (exported for tests).
  *
- * - blocker: at the default launch size a Hobby limit runs out (Vercel sites)
- * - warning: a limit passes 50%; a page skips the CDN because of a cookie
- *   or BYPASS; several static files revalidate on every view; image
- *   transformations pass half the limit
+ * Limit findings depend on the plan (issue #61), on Vercel sites only:
+ * - hobby: blocker when a limit runs out at the default launch size,
+ *   warning past 50% (Hobby can't buy more, so the site would stop)
+ * - not sure: the same comparison worded "if the site is on Hobby", as a
+ *   warning when a limit runs out and info past 50%, never a blocker
+ * - pro: info with the estimated extra cost, only when there is one
+ * - enterprise: none (contracts set their own amounts)
+ * Cache findings apply on any plan or host:
+ * - warning: a page skips the CDN because of a cookie or BYPASS; several
+ *   static files revalidate on every view
  * - info: other uncached pages, slow first responses, partial data, and
  *   any limit finding for a site not hosted on Vercel
  */
-export function forecastFindings(target: string, inputs: ForecastInputs, graded: Projection): Finding[] {
+export function forecastFindings(
+  target: string,
+  inputs: ForecastInputs,
+  graded: Projection,
+  opts: GradeOptions = {},
+): Finding[] {
   const out: Finding[] = [];
   const onVercel = inputs.host === "vercel";
+  const plan = onVercel ? opts.plan : undefined;
   const visitors = roughly(graded.visitors);
   const size = `${visitors} visitors viewing ${graded.pagesPerVisitor} pages each`;
 
@@ -107,48 +215,26 @@ export function forecastFindings(target: string, inputs: ForecastInputs, graded:
     );
   }
 
-  const scaling = graded.rows.filter((r) => RESOURCES[r.resource].scalesWithVisitors && r.share != null);
-  const over = scaling.filter((r) => (r.share ?? 0) >= 1).sort((a, b) => (a.capacityVisitors ?? 0) - (b.capacityVisitors ?? 0));
-  const half = scaling.filter((r) => (r.share ?? 0) >= 0.5 && (r.share ?? 0) < 1);
-
-  if (over.length) {
-    const first: ResourceForecast = over[0];
-    const also = over.slice(1).map((r) => r.label);
-    out.push(
-      f(
-        onVercel ? "blocker" : "info",
-        `At ${visitors} launch visitors, the site would pass Vercel Hobby's ${first.label} limit`,
-        `${amount(first.resource, first.usage)} of ${amount(first.resource, first.included ?? 0)} a month for ${size}; ` +
-          `the limit runs out at about ${roughly(first.capacityVisitors ?? 0)} visitors` +
-          (also.length ? `. Also over: ${also.join(", ")}` : ""),
-        `${LIMIT_FIX[first.resource]} Hobby can't buy more, so Vercel would limit the site for the rest of the month; on Pro the same traffic is billed instead.`,
-        PRICING_LINK,
-      ),
-    );
-  }
-  if (half.length) {
-    out.push(
-      f(
-        onVercel ? "warning" : "info",
-        `At ${visitors} launch visitors, the site would use over half of Vercel Hobby's ${half.map((r) => r.label).join(" and ")}`,
-        half.map((r) => `${r.label}: ${pct(r.share ?? 0)} (${amount(r.resource, r.usage)} of ${amount(r.resource, r.included ?? 0)})`).join("; "),
-        LIMIT_FIX[half[0].resource],
-        PRICING_LINK,
-      ),
-    );
-  }
-
-  const images = graded.rows.find((r) => r.resource === "imageTransformations");
-  if (images?.share != null && images.share >= 0.5) {
-    out.push(
-      f(
-        onVercel ? "warning" : "info",
-        `One page alone uses ${pct(images.share)} of Vercel Hobby's monthly image transformations`,
-        `${roughly(images.usage)} distinct optimized images on ${target}`,
-        LIMIT_FIX.imageTransformations,
-        "https://vercel.com/docs/image-optimization/limits-and-pricing",
-      ),
-    );
+  if (plan === "pro") {
+    const extra = opts.pro ? Math.round((opts.pro.estimatedMonthlyUsd - VERCEL_PRO.monthlyBaseUsd) * 100) / 100 : 0;
+    if (opts.pro && extra > 0) {
+      const billed = opts.pro.rows
+        .filter((r) => (r.overageUsd ?? 0) > 0)
+        .sort((a, b) => (b.overageUsd ?? 0) - (a.overageUsd ?? 0));
+      out.push(
+        f(
+          "info",
+          `On Vercel Pro, ${visitors} launch visitors would add about ${usd(extra)} to the month's bill`,
+          `${size}: ` +
+            (billed.length ? billed.map((r) => `${r.label} ${usd(r.overageUsd ?? 0)}`).join(", ") : "metered usage") +
+            `, after Pro's ${usd(VERCEL_PRO.usageCreditUsd)} usage credit. Starting-at rates, so a floor, not a quote.`,
+          billed.length ? LIMIT_FIX[billed[0].resource] : LIMIT_FIX.functionInvocations,
+          PRICING_LINK,
+        ),
+      );
+    }
+  } else if (plan !== "enterprise") {
+    out.push(...hobbyLimitFindings(target, graded, onVercel, plan === "hobby", size, opts.pro));
   }
 
   const uncached = inputs.routes.filter((r) => r.verdict === "uncached");
@@ -274,16 +360,18 @@ const surgeForecast: Check = {
       homeHtml: usable ? undefined : (await cachedGet(ctx, ctx.target)).body,
     });
     const graded = project(inputs, VERCEL_HOBBY, DEFAULT_VISITORS, DEFAULT_PAGES_PER_VISITOR);
+    const pro = project(inputs, VERCEL_PRO, DEFAULT_VISITORS, DEFAULT_PAGES_PER_VISITOR);
     const forecast: SurgeForecast = {
       inputs,
       graded,
-      pro: project(inputs, VERCEL_PRO, DEFAULT_VISITORS, DEFAULT_PAGES_PER_VISITOR),
+      pro,
+      ...(ctx.hostPlan ? { plan: ctx.hostPlan } : {}),
       pricingAsOf: PRICING_AS_OF,
       measuredAt: measurement.measuredAt,
       requests: measurement.requests,
     };
     ctx.forecast = forecast;
-    return forecastFindings(ctx.target, inputs, graded);
+    return forecastFindings(ctx.target, inputs, graded, { plan: ctx.hostPlan, pro });
   },
 };
 

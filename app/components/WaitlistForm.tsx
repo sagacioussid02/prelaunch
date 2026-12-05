@@ -55,8 +55,8 @@ export default function WaitlistForm() {
         The audit above is one-off. Continuous monitoring re-audits your site on a schedule and flags new
         blockers as they appear. It&rsquo;s rolling out gradually — join the list for early access.
       </p>
-      <label>Email for early access</label>
-      <input type="email" name="email" required placeholder="you@example.com" autoComplete="email" />
+      <label htmlFor="waitlist-email">Email for early access</label>
+      <input id="waitlist-email" type="email" name="email" required placeholder="you@example.com" autoComplete="email" />
       <button className="btn" type="submit" disabled={busy}>
         {busy ? "Joining…" : "Join the waitlist"}
       </button>

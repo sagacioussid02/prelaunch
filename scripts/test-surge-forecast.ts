@@ -8,8 +8,11 @@
  *    image transformations that don't grow with visitors, no-browser
  *    fallback.
  * C. Grading (pure): blocker only when a Hobby limit runs out on a Vercel
- *    site, warnings at half a limit / cookie pages / revalidating files,
- *    info for everything else, nothing at all for a healthy site.
+ *    site the person says is on Hobby, warnings at half a limit / cookie
+ *    pages / revalidating files, info for everything else, nothing at all
+ *    for a healthy site. Issue #61: with no plan given the Hobby comparison
+ *    is a conditional warning; on Pro it is the extra cost, as info; on
+ *    Enterprise there is none.
  * D. End to end against a local fixture: a full passive scan registers the
  *    check, stores the forecast on the result, keeps to two GETs per route
  *    and grades the fixture's known problems.
@@ -24,6 +27,8 @@ import type { ForecastInputs } from "../lib/surge/model.ts";
 import { VERCEL_HOBBY, VERCEL_PRO, PRICING_AS_OF, RESOURCE_ORDER } from "../lib/surge/pricing.ts";
 import { forecastFindings } from "../lib/checks/surge.ts";
 import { registry } from "../lib/checks/index.ts";
+import type { HostPlan } from "../lib/checks/types.ts";
+import { parseHostPlan } from "../lib/checks/types.ts";
 
 process.env.PRELAUNCH_ALLOW_LOOPBACK = "1";
 
@@ -150,7 +155,12 @@ async function main() {
   check("B23 roughly() rounds for headlines", roughly(19_607) === "20,000" && roughly(1234) === "1,200" && roughly(2_500_000) === "2.5 million");
 
   // --- C. grading ----------------------------------------------------------
-  const grade = (inputs: ForecastInputs) => forecastFindings(T, inputs, project(inputs, VERCEL_HOBBY));
+  // "unsure" = the person didn't pick a plan. Most cases grade a Hobby site.
+  const grade = (inputs: ForecastInputs, plan: HostPlan | "unsure" = "hobby") =>
+    forecastFindings(T, inputs, project(inputs, VERCEL_HOBBY), {
+      plan: plan === "unsure" ? undefined : plan,
+      pro: project(inputs, VERCEL_PRO),
+    });
   const sev = (fs: ReturnType<typeof grade>, s: string) => fs.filter((x) => x.severity === s);
   {
     const fs = grade(forecastInputs({ target: T, measurement: measurement([probe("/", "cached"), probe("/about", "cached")]), responses: heavyPage("public, max-age=0, must-revalidate") }));
@@ -162,7 +172,31 @@ async function main() {
   {
     const fs = grade(forecastInputs({ target: T, measurement: measurement([probe("/", "cached"), probe("/about", "cached")]), responses: heavyPage("public, max-age=31536000, immutable") }));
     check("C4 51% of a limit → warning, no blocker", sev(fs, "blocker").length === 0 && sev(fs, "warning").some((x) => /over half/.test(x.title) && /CDN requests: 51%/.test(x.location)), fs.map((x) => x.title).join(" | "));
+    const unsure = grade(forecastInputs({ target: T, measurement: measurement([probe("/", "cached"), probe("/about", "cached")]), responses: heavyPage("public, max-age=31536000, immutable") }), "unsure");
+    check("C4b plan not given: half a Hobby limit is info", unsure.some((x) => x.severity === "info" && /If the site is on Vercel Hobby/.test(x.title) && /over half/.test(x.title)) && sev(unsure, "warning").length === 0, unsure.map((x) => `${x.severity}:${x.title}`).join(" | "));
   }
+  {
+    // Issue #61: the same over-the-limit launch, graded for each plan.
+    const inputs = forecastInputs({ target: T, measurement: measurement([probe("/", "cached"), probe("/about", "cached")]), responses: heavyPage("public, max-age=31536000, immutable") });
+    const over = { ...inputs, firstView: { ...inputs.firstView, cdnRequests: inputs.firstView.cdnRequests * 3, invocations: 2000 }, repeatView: { ...inputs.repeatView, invocations: 2000 } };
+    const limitLike = (x: { title: string }) => /Hobby/.test(x.title) && !/image/.test(x.title);
+    const unsure = grade(over, "unsure");
+    const u = unsure.filter(limitLike);
+    check("C15 plan not given: no blocker", sev(unsure, "blocker").length === 0, unsure.map((x) => `${x.severity}:${x.title}`).join(" | "));
+    check("C15 plan not given: a conditional warning", u.length === 1 && u[0].severity === "warning" && /^If the site is on Vercel Hobby/.test(u[0].title), u.map((x) => `${x.severity}:${x.title}`).join(" | "));
+    check("C15 plan not given: fix names the Pro cost and asks for the plan", /on Pro the same traffic is billed instead/.test(u[0]?.fix ?? "") && /Pick your Vercel plan/.test(u[0]?.fix ?? ""), u[0]?.fix);
+    const hobby = grade(over, "hobby");
+    check("C16 Hobby: the limit is a blocker", sev(hobby, "blocker").length === 1 && /^At 10,000 launch visitors/.test(sev(hobby, "blocker")[0].title));
+    const pro = grade(over, "pro");
+    check("C17 Pro: no blocker or limit warning", sev(pro, "blocker").length === 0 && !pro.some((x) => /Hobby/.test(x.title)), pro.map((x) => `${x.severity}:${x.title}`).join(" | "));
+    const cost = pro.find((x) => /On Vercel Pro/.test(x.title));
+    check("C17 Pro: the extra cost is info with a dollar amount", cost?.severity === "info" && /\$\d/.test(cost.title) && /usage credit/.test(cost.location), cost ? `${cost.title} — ${cost.location}` : "missing");
+    const ent = grade(over, "enterprise");
+    check("C18 Enterprise: no limit or cost findings", !ent.some((x) => /Hobby|Vercel Pro/.test(x.title)), ent.map((x) => x.title).join(" | "));
+    const fine = grade(forecastInputs({ target: T, measurement: measurement([probe("/", "cached"), probe("/about", "cached")]), responses: [rec("/", "document", 30_000)] }), "pro");
+    check("C19 Pro with usage inside the credit: no cost finding", !fine.some((x) => /On Vercel Pro/.test(x.title)), fine.map((x) => x.title).join(" | "));
+  }
+  check("C20 parseHostPlan accepts the three plans and nothing else", parseHostPlan("Pro") === "pro" && parseHostPlan("hobby") === "hobby" && parseHostPlan("enterprise") === "enterprise" && parseHostPlan("team") === undefined && parseHostPlan(3) === undefined);
   {
     const inputs = forecastInputs({ target: T, measurement: measurement([probe("/", "cached"), probe("/about", "cached")], "netlify"), responses: heavyPage("public, max-age=0, must-revalidate") });
     const fs = grade(inputs);

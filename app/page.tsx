@@ -1,10 +1,12 @@
 import { APIFY_STORE_URL } from "@/lib/links";
-import { initialProgress } from "@/lib/scanner";
+import { initialProgress, skippedChecks } from "@/lib/scanner";
+import { listNames } from "@/lib/report";
 import ScanForm from "./components/ScanForm";
 import WaitlistForm from "./components/WaitlistForm";
 
 export default function Home() {
   const checks = initialProgress("passive");
+  const ownerOnly = skippedChecks("passive");
   return (
     <main className="page">
       <h1 className="hero-title rise">PreLaunch Check</h1>
@@ -16,6 +18,13 @@ export default function Home() {
       <h2 className="section-title">What we&rsquo;ll look for</h2>
       <p className="muted">
         {checks.length} checks run in parallel. You&rsquo;ll watch each one complete, then get a report that explains every finding.
+        {ownerOnly.length > 0 && (
+          <>
+            {" "}
+            {ownerOnly.length} deeper checks ({listNames(ownerOnly.map((c) => c.name))}) run only for site
+            owners; your report shows how to check them yourself.
+          </>
+        )}
       </p>
       <div className="list">
         {checks.map((c, i) => (
