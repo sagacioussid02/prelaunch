@@ -157,11 +157,12 @@ async function main() {
     const blockers = sev(fs, "blocker");
     check("C1 Hobby limit runs out at the launch size → exactly one blocker", blockers.length === 1 && /CDN requests/.test(blockers[0].title), fs.map((x) => `${x.severity}:${x.title}`).join(" | "));
     check("C2 blocker says when the limit runs out", /about 10,000 visitors/.test(blockers[0].location), blockers[0].location);
+    check("C2b blocker names the unit once and gives the share (issue #66)", /\d% of the 1 million included a month/.test(blockers[0].location) && !/requests of \S+ (million )?requests/.test(blockers[0].location), blockers[0].location);
     check("C3 49 revalidating files → warning with a headers() fix", sev(fs, "warning").some((x) => /re-checked/.test(x.title) && /headers\(\)/.test(x.fix)));
   }
   {
     const fs = grade(forecastInputs({ target: T, measurement: measurement([probe("/", "cached"), probe("/about", "cached")]), responses: heavyPage("public, max-age=31536000, immutable") }));
-    check("C4 51% of a limit → warning, no blocker", sev(fs, "blocker").length === 0 && sev(fs, "warning").some((x) => /over half/.test(x.title) && /CDN requests: 51%/.test(x.location)), fs.map((x) => x.title).join(" | "));
+    check("C4 51% of a limit → warning, no blocker", sev(fs, "blocker").length === 0 && sev(fs, "warning").some((x) => /over half/.test(x.title) && /CDN requests: 510,000 requests, 51% of the 1 million included a month/.test(x.location)), fs.map((x) => x.title).join(" | "));
   }
   {
     const inputs = forecastInputs({ target: T, measurement: measurement([probe("/", "cached"), probe("/about", "cached")], "netlify"), responses: heavyPage("public, max-age=0, must-revalidate") });

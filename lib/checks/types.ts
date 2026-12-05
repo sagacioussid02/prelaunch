@@ -117,6 +117,11 @@ export interface Finding {
   fix: string;
   /** Docs link for the fix (optional) */
   fixLink?: string;
+  /**
+   * One-line impact of this particular finding. Optional: when absent the
+   * report falls back to the check's general "why it matters" line.
+   */
+  why?: string;
 }
 
 export interface Check {

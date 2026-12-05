@@ -191,7 +191,7 @@ export function outcomeSummary(progress: CheckProgress[]): string {
 }
 
 function findingCard(f: Finding, i: number): string {
-  const why = metaFor(f.checkId).why;
+  const why = f.why ?? metaFor(f.checkId).why;
   return `
   <div class="pl-f rise" style="--c:${SEVERITY_COLOR[f.severity]};--i:${i}">
     <div class="pl-f-head">
@@ -234,7 +234,7 @@ function improvementPlan(result: ScanResult): string {
   <h2>How to improve your grade</h2>
   <p class="sub">${
     reached
-      ? `Your score is ${result.score}. Fixing these ${steps.length} item${steps.length > 1 ? "s" : ""}, in this order, lifts it to ${score} (grade C or better). They are ranked by points gained, so the first fixes matter most.`
+      ? `Your score is ${result.score}. Fixing ${steps.length > 1 ? `these ${steps.length} items, in this order,` : "this 1 item"} lifts it to ${score} (grade C or better). They are ranked by points gained, so the first fixes matter most.`
       : `Your score is ${result.score}. Fixing everything below gets you to ${score}; no single area is enough on its own.`
   }</p>
   <ol class="pl-plan">${rows}</ol>
@@ -373,7 +373,7 @@ export function renderReportBody(
   ${cta}
 
   <div class="pl-meta">
-    Scanned ${esc(result.url)} · ${esc(date)} · ${result.durationMs ?? "?"}ms · mode: ${esc(result.mode)} · PreLaunch Check prototype
+    Scanned ${esc(result.url)} · ${esc(date)} · ${result.durationMs ?? "?"}ms · mode: ${esc(result.mode)} · PreLaunch Check
     <br>Scanning many sites at once? Run these checks on the <a href="${APIFY_STORE_URL}">Apify Store</a>, paid per scan.
   </div>
 </div>`;

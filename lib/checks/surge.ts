@@ -74,6 +74,22 @@ function pct(share: number): string {
   return `${Math.round(share * 100)}%`;
 }
 
+/** amount() without a long unit word ("1 million", "100 GB"), for the second number in a pair. */
+function bare(resource: Resource, n: number): string {
+  const unit = RESOURCES[resource].unit;
+  return unit === "GB" || unit === "hours" ? amount(resource, n) : roughly(n);
+}
+
+/**
+ * "1.2 million requests, 120% of the 1 million included a month". Names the
+ * unit once and always shows the share, so rounding can't turn an overage
+ * into "1 million requests of 1 million requests" (issue #66).
+ */
+function usedOf(resource: Resource, usage: number, included: number): string {
+  const share = included > 0 ? `${pct(usage / included)} of the ` : "";
+  return `${amount(resource, usage)}, ${share}${bare(resource, included)} included a month`;
+}
+
 function f(severity: Finding["severity"], title: string, location: string, fix: string, fixLink?: string): Finding {
   return { checkId: ID, severity, title, location, fix, ...(fixLink ? { fixLink } : {}) };
 }
@@ -118,7 +134,7 @@ export function forecastFindings(target: string, inputs: ForecastInputs, graded:
       f(
         onVercel ? "blocker" : "info",
         `At ${visitors} launch visitors, the site would pass Vercel Hobby's ${first.label} limit`,
-        `${amount(first.resource, first.usage)} of ${amount(first.resource, first.included ?? 0)} a month for ${size}; ` +
+        `${usedOf(first.resource, first.usage, first.included ?? 0)} for ${size}; ` +
           `the limit runs out at about ${roughly(first.capacityVisitors ?? 0)} visitors` +
           (also.length ? `. Also over: ${also.join(", ")}` : ""),
         `${LIMIT_FIX[first.resource]} Hobby can't buy more, so Vercel would limit the site for the rest of the month; on Pro the same traffic is billed instead.`,
@@ -131,7 +147,7 @@ export function forecastFindings(target: string, inputs: ForecastInputs, graded:
       f(
         onVercel ? "warning" : "info",
         `At ${visitors} launch visitors, the site would use over half of Vercel Hobby's ${half.map((r) => r.label).join(" and ")}`,
-        half.map((r) => `${r.label}: ${pct(r.share ?? 0)} (${amount(r.resource, r.usage)} of ${amount(r.resource, r.included ?? 0)})`).join("; "),
+        half.map((r) => `${r.label}: ${usedOf(r.resource, r.usage, r.included ?? 0)}`).join("; "),
         LIMIT_FIX[half[0].resource],
         PRICING_LINK,
       ),
