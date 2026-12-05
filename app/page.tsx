@@ -1,7 +1,6 @@
 import { APIFY_STORE_URL } from "@/lib/links";
 import { initialProgress } from "@/lib/scanner";
 import ScanForm from "./components/ScanForm";
-import WaitlistForm from "./components/WaitlistForm";
 
 export default function Home() {
   const checks = initialProgress("passive");
@@ -35,7 +34,14 @@ export default function Home() {
         <a href={APIFY_STORE_URL}>Apify Store</a>, paid per scan.
       </p>
 
-      <WaitlistForm />
+      {/* Issue #70: monitoring is live, so the homepage says what the report offers (no waitlist). */}
+      <section className="panel">
+        <h3>Monitor every deploy</h3>
+        <p className="muted" style={{ margin: 0 }}>
+          The audit above is one-off. To keep watching, turn on monitoring from your report: we re-audit the
+          site after each production deploy and alert you to new blockers. Free includes 1 monitor.
+        </p>
+      </section>
 
       <footer
         className="muted"
