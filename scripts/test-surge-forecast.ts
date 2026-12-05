@@ -22,7 +22,7 @@ import type { RouteProbe, SurgeMeasurement, ProbeSample } from "../lib/surge/mea
 import { forecastInputs, project, usageFor, roughly, DEFAULT_VISITORS } from "../lib/surge/model.ts";
 import type { ForecastInputs } from "../lib/surge/model.ts";
 import { VERCEL_HOBBY, VERCEL_PRO, PRICING_AS_OF, RESOURCE_ORDER } from "../lib/surge/pricing.ts";
-import { forecastFindings } from "../lib/checks/surge.ts";
+import { assetCacheFix, forecastFindings } from "../lib/checks/surge.ts";
 import { registry } from "../lib/checks/index.ts";
 
 process.env.PRELAUNCH_ALLOW_LOOPBACK = "1";
@@ -159,6 +159,14 @@ async function main() {
     check("C2 blocker says when the limit runs out", /about 10,000 visitors/.test(blockers[0].location), blockers[0].location);
     check("C2b blocker names the unit once and gives the share (issue #66)", /\d% of the 1 million included a month/.test(blockers[0].location) && !/requests of \S+ (million )?requests/.test(blockers[0].location), blockers[0].location);
     check("C3 49 revalidating files → warning with a headers() fix", sev(fs, "warning").some((x) => /re-checked/.test(x.title) && /headers\(\)/.test(x.fix)));
+    check("C3a the headers() rule matches the flagged files' extensions (issue #67)", sev(fs, "warning").some((x) => /re-checked/.test(x.title) && x.fix.includes("source: '/:all*(jpg)'")), fs.map((x) => x.fix).join(" | "));
+  }
+  {
+    // Issue #67: image-optimizer URLs are cached by images.minimumCacheTTL, not headers().
+    const opt = assetCacheFix(["/_next/image?url=%2Fa.png&w=640&q=75", "/_next/image?url=%2Fb.png&w=640&q=75"]);
+    check("C3b image-optimizer URLs → minimumCacheTTL fix, no headers() rule", /minimumCacheTTL/.test(opt.fix) && !/async headers/.test(opt.fix) && /minimumcachettl/.test(opt.fixLink), opt.fix);
+    const mixed = assetCacheFix(["/_next/image?url=%2Fa.png&w=640&q=75", "/fonts/x.woff2", "/logo.svg"]);
+    check("C3c mixed URLs → both fixes, headers() for the files' own extensions", /minimumCacheTTL/.test(mixed.fix) && mixed.fix.includes("source: '/:all*(woff2|svg)'"), mixed.fix);
   }
   {
     const fs = grade(forecastInputs({ target: T, measurement: measurement([probe("/", "cached"), probe("/about", "cached")]), responses: heavyPage("public, max-age=31536000, immutable") }));

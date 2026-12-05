@@ -100,6 +100,20 @@ export interface PageSnapshot {
   tinyText: number;
   links: string[];
   forms: FormInfo[];
+  /**
+   * Up to MAX_SAMPLES elements behind each layout/accessibility count, as
+   * short selectors with their text (e.g. `a.nav-link "Docs" (20×18px)`),
+   * so findings can name what to fix (issue #67).
+   */
+  samples?: ElementSamples;
+}
+
+export interface ElementSamples {
+  smallTapTargets?: string[];
+  inputsNoLabel?: string[];
+  buttonsNoName?: string[];
+  imgNoAlt?: string[];
+  overflow?: string[];
 }
 
 export interface VisitResult {
@@ -320,6 +334,32 @@ async function guardContext(context: BrowserContext, readOnly: boolean): Promise
 /* Runs inside the page; must stay self-contained. */
 function collectMetrics(isMobile: boolean) {
   const de = document.documentElement;
+  const MAX_SAMPLES = 6;
+  // `button.cta#buy "Buy now"`: enough to find the element in the code.
+  const describe = (el: Element) => {
+    const tag = el.tagName.toLowerCase();
+    const id = el.id ? `#${el.id}` : "";
+    const cls =
+      !id && typeof el.className === "string"
+        ? el.className.trim().split(/\s+/).filter(Boolean).slice(0, 2).map((c) => `.${c}`).join("")
+        : "";
+    const name = el.getAttribute("name");
+    const attr = name ? `[name="${name}"]` : tag === "input" && el.getAttribute("type") ? `[type="${el.getAttribute("type")}"]` : "";
+    const text = (
+      (el as HTMLElement).innerText ||
+      el.getAttribute("aria-label") ||
+      el.getAttribute("placeholder") ||
+      el.getAttribute("href") ||
+      el.getAttribute("src") ||
+      ""
+    )
+      .trim()
+      .replace(/\s+/g, " ")
+      .slice(0, 32);
+    return `${tag}${id}${cls}${attr}`.slice(0, 60) + (text ? ` "${text}"` : "");
+  };
+  const sample = (els: Element[], extra?: (el: Element) => string) =>
+    els.slice(0, MAX_SAMPLES).map((el) => describe(el) + (extra ? extra(el) : ""));
   const vis = (el: Element) => {
     const r = el.getBoundingClientRect();
     const cs = getComputedStyle(el);
@@ -356,6 +396,22 @@ function collectMetrics(isMobile: boolean) {
     const inline = getComputedStyle(el).display === "inline";
     return !inline && Math.min(r.width, r.height) < 24;
   });
+  const sizeOf = (el: Element) => {
+    const r = el.getBoundingClientRect();
+    return ` (${Math.round(r.width)}×${Math.round(r.height)}px)`;
+  };
+  // Elements wider than the screen whose parent fits: the ones to fix.
+  const overflowing: Element[] = [];
+  if (de.scrollWidth > window.innerWidth + 1) {
+    for (const el of Array.from(document.body?.querySelectorAll("*") ?? []).slice(0, 3000)) {
+      const r = el.getBoundingClientRect();
+      if (r.width === 0 || r.right <= window.innerWidth + 1) continue;
+      const parent = el.parentElement;
+      if (parent && parent !== document.body && parent.getBoundingClientRect().right > window.innerWidth + 1) continue;
+      overflowing.push(el);
+      if (overflowing.length >= MAX_SAMPLES) break;
+    }
+  }
   let tiny = 0;
   const textEls = Array.from(document.querySelectorAll("p, li, td, label, a, span, h1, h2, h3, h4"));
   for (const el of textEls.slice(0, 600)) {
@@ -399,6 +455,13 @@ function collectMetrics(isMobile: boolean) {
     inputsNoLabel: fields.filter((f) => !hasLabel(f)).length,
     buttonsNoName: buttons.filter((b) => !named(b)).length,
     smallTapTargets: isMobile ? tapTargets.length : 0,
+    samples: {
+      smallTapTargets: isMobile ? sample(tapTargets, sizeOf) : [],
+      inputsNoLabel: sample(fields.filter((f) => !hasLabel(f))),
+      buttonsNoName: sample(buttons.filter((b) => !named(b))),
+      imgNoAlt: sample(imgs.filter((i) => !i.hasAttribute("alt") && i.getAttribute("role") !== "presentation" && vis(i))),
+      overflow: sample(overflowing, (el) => ` (${Math.round(el.getBoundingClientRect().right)}px from the left edge)`),
+    },
     tinyText: tiny,
     links: Array.from(new Set(links)).slice(0, 40),
     forms,
@@ -586,6 +649,7 @@ function createSession(browser: Browser, ctx: ScanContext): BrowserSession {
         inputsNoLabel: m?.inputsNoLabel ?? 0,
         buttonsNoName: m?.buttonsNoName ?? 0,
         smallTapTargets: m?.smallTapTargets ?? 0,
+        samples: m?.samples ?? {},
         tinyText: m?.tinyText ?? 0,
         links: m?.links ?? [],
         forms: m?.forms ?? [],

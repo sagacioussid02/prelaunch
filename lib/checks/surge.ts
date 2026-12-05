@@ -60,8 +60,44 @@ const LIMIT_FIX: Record<Resource, string> = {
     "Use fewer image variants: set `sizes` on next/image, trim images.deviceSizes and imageSizes in next.config.ts, or serve already-sized files from /public.",
 };
 
-const ASSET_HEADERS_FIX =
-  "Give static files a long cache in next.config.ts: `async headers() { return [{ source: '/:all*(svg|png|jpg|webp|avif|woff2|ico)', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }] }] }`. Use `max-age=31536000, immutable` only for files whose name changes when their content does.";
+const DEFAULT_ASSET_EXTS = ["svg", "png", "jpg", "webp", "avif", "woff2", "ico"];
+
+function isImageOptimizerPath(path: string): boolean {
+  return /^\/_(next|vercel)\/image(\/|\?|$)/.test(path);
+}
+
+/** Extensions of the flagged files, so the headers() rule matches the files we actually saw. */
+function extensionsOf(paths: string[]): string[] {
+  const exts = new Set<string>();
+  for (const p of paths) {
+    const m = p.split("?")[0].match(/\.([a-z0-9]{1,8})$/i);
+    if (m) exts.add(m[1].toLowerCase());
+  }
+  return exts.size ? [...exts] : DEFAULT_ASSET_EXTS;
+}
+
+/**
+ * Fix for static files that revalidate on every view, matched to the kind
+ * of URL flagged (issue #67). Image-optimizer responses (/_next/image) take
+ * their cache time from images.minimumCacheTTL, not from headers(); other
+ * files get a headers() rule for the extensions actually flagged.
+ */
+export function assetCacheFix(paths: string[]): { fix: string; fixLink: string } {
+  const optimized = paths.filter(isImageOptimizerPath);
+  const files = paths.filter((p) => !isImageOptimizerPath(p));
+  const imageFix =
+    "The /_next/image responses get their cache time from Next.js image optimization, not from headers(): set `images: { minimumCacheTTL: 2678400 }` (31 days) in next.config.ts, or give the source images a long Cache-Control, which the optimizer reuses when it is longer.";
+  const headersFix =
+    `Give static files a long cache in next.config.ts: \`async headers() { return [{ source: '/:all*(${extensionsOf(files).join("|")})', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }] }] }\`. ` +
+    "Use `max-age=31536000, immutable` only for files whose name changes when their content does.";
+  if (optimized.length && !files.length) {
+    return { fix: imageFix, fixLink: "https://nextjs.org/docs/app/api-reference/components/image#minimumcachettl" };
+  }
+  if (optimized.length) {
+    return { fix: `${headersFix} ${imageFix}`, fixLink: "https://nextjs.org/docs/app/api-reference/config/next-config-js/headers" };
+  }
+  return { fix: headersFix, fixLink: "https://nextjs.org/docs/app/api-reference/config/next-config-js/headers" };
+}
 
 function amount(resource: Resource, n: number): string {
   const unit = RESOURCES[resource].unit;
@@ -199,13 +235,14 @@ export function forecastFindings(target: string, inputs: ForecastInputs, graded:
 
   if (inputs.revalidatingAssetCount > 0) {
     const n = inputs.revalidatingAssetCount;
+    const { fix, fixLink } = assetCacheFix(inputs.revalidatingAssets);
     out.push(
       f(
         n >= 3 ? "warning" : "info",
         `${n} static file${n > 1 ? "s are" : " is"} re-checked with the CDN on every page view`,
         inputs.revalidatingAssets.slice(0, 5).join(", "),
-        ASSET_HEADERS_FIX,
-        "https://nextjs.org/docs/app/api-reference/config/next-config-js/headers",
+        fix,
+        fixLink,
       ),
     );
   }
