@@ -10,6 +10,36 @@ import { cachedGet, extractMetas } from "./types.ts";
 const CATEGORY = "SEO & launch basics";
 const WEIGHT = 10;
 
+/**
+ * True when robots.txt blocks the whole site for every crawler: a group for
+ * `User-agent: *` with a bare `Disallow: /`. `Disallow: /api/` and other
+ * path rules are normal and must not count (issue #68: Prelaunch's own
+ * robots.txt keeps /api/ out and was flagged as blocking everything).
+ * Exported for tests.
+ */
+export function disallowsEverything(body: string): boolean {
+  let agents: string[] = [];
+  let inRules = false;
+  for (const raw of body.split(/\r?\n/)) {
+    const line = raw.replace(/#.*/, "").trim();
+    const m = line.match(/^([A-Za-z-]+)\s*:\s*(.*)$/);
+    if (!m) continue;
+    const key = m[1].toLowerCase();
+    const value = m[2].trim();
+    if (key === "user-agent") {
+      if (inRules) {
+        agents = [];
+        inRules = false;
+      }
+      agents.push(value);
+    } else if (key === "allow" || key === "disallow") {
+      inRules = true;
+      if (key === "disallow" && value === "/" && agents.includes("*")) return true;
+    }
+  }
+  return false;
+}
+
 const seoCheck: Check = {
   id: "seo-basics",
   name: "SEO & launch basics",
@@ -62,7 +92,7 @@ const seoCheck: Check = {
       findings.push(
         info("No robots.txt", "Add app/robots.ts — even a permissive one stops 404 noise."),
       );
-    } else if (/Disallow:\s*\//i.test(robots.body) && !/Disallow:\s*$/.test(robots.body)) {
+    } else if (disallowsEverything(robots.body)) {
       findings.push({
         checkId: this.id,
         severity: "warning",

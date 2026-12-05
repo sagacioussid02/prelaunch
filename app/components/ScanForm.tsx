@@ -31,7 +31,14 @@ export default function ScanForm() {
   return (
     <>
       <form className="scan-form" onSubmit={onSubmit}>
-        <input name="url" type="text" required placeholder="https://your-app.vercel.app" autoComplete="off" />
+        <input
+          name="url"
+          type="text"
+          required
+          placeholder="https://your-app.vercel.app"
+          autoComplete="off"
+          aria-label="URL of the site to audit"
+        />
         <button className="btn" type="submit" disabled={busy}>
           {busy ? "Starting…" : "Audit"}
         </button>
