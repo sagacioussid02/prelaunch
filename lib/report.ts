@@ -9,9 +9,9 @@ import type { CheckOutcome, CheckProgress, Finding, ScanResult } from "./checks/
 import { checkOutcome } from "./checks/types.ts";
 import { metaFor } from "./checks/meta.ts";
 import { APIFY_STORE_URL } from "./links.ts";
+import { launchVerdict } from "./verdict.ts";
 
-/** Lowest score (grade C) that can be called ready to launch when nothing blocks it. */
-export const LAUNCH_READY_SCORE = 70;
+export { LAUNCH_READY_SCORE } from "./verdict.ts";
 
 const GRADE_COLORS: Record<string, string> = {
   "A+": "#22c55e",
@@ -86,6 +86,7 @@ export const REPORT_CSS = `
 .pl-verdict.ok{background:#0f2a1a;color:#86efac;border:1px solid #14532d}
 .pl-verdict.bad{background:#2d1414;color:#fca5a5;border:1px solid #7f1d1d}
 .pl-verdict.warn{background:#2a2410;color:#fcd34d;border:1px solid #713f12}
+.pl-verdict small{display:block;margin-top:4px;font-weight:400;font-size:13px;line-height:1.45;opacity:.9}
 .pl-partial{position:relative;margin:12px auto 0;max-width:520px;border-radius:12px;padding:12px 16px;
   font-size:14px;line-height:1.5;text-align:left;background:#2a2110;color:#fde68a;border:1px solid #92600a}
 .pl-chips{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px;position:relative}
@@ -294,18 +295,18 @@ export function renderReportBody(
     })
     .join("");
 
-  // A partial scan never earns "Ready to launch": with the browser down, the
-  // live simulations (where load, layout and journey blockers come from) never ran.
-  // Nor does a D or F: "ready" next to a failing grade contradicts itself, even
-  // when the points come only from warnings.
-  const verdict =
-    blockers.length > 0
-      ? `<div class="pl-verdict bad">${blockers.length} blocker${blockers.length > 1 ? "s" : ""} to fix before launch.</div>`
-      : result.partial
-        ? `<div class="pl-verdict warn">No blockers in the HTTP checks, but the browser checks didn't run — not a launch verdict yet.</div>`
-        : result.score < LAUNCH_READY_SCORE
-          ? `<div class="pl-verdict warn">No blockers, but the warnings add up to a grade ${esc(result.grade)}. Work through the fixes below before launch.</div>`
-          : `<div class="pl-verdict ok">Ready to launch 🚀 — no blockers found.</div>`;
+  // Issue #62: one plain-language answer to "can I launch?" (lib/verdict.ts).
+  // Blockers decide it; a partial scan gets no verdict; warnings are polish
+  // unless they drag the grade down to an F.
+  const v = launchVerdict({
+    blockers: blockers.length,
+    warnings: by("warning").length,
+    info: by("info").length,
+    score: result.score,
+    grade: result.grade,
+    partial: result.partial,
+  });
+  const verdict = `<div class="pl-verdict ${v.tone}">${esc(v.headline)}${v.detail ? `<small>${esc(v.detail)}</small>` : ""}</div>`;
 
   // Issue #5: a scan whose browser never started must say so at the top,
   // not bury it in an info finding — the grade below is partial.
@@ -349,7 +350,7 @@ export function renderReportBody(
     <div class="rise"><b>Score</b>Starts at 100. Every finding subtracts points based on how serious it is.</div>
     <div class="rise" style="--i:1"><b>Grade</b>A+ is 95 and up, A 90, B 80, C 70, D 60. Below that is an F.</div>
     <div class="rise" style="--i:2"><b>Blockers</b>Security or breakage issues. Don&rsquo;t launch with these open.</div>
-    <div class="rise" style="--i:3"><b>Warnings &amp; info</b>Quality, performance and polish. Fix as time allows.</div>
+    <div class="rise" style="--i:3"><b>Warnings &amp; info</b>Quality, performance and polish. None stops a launch on its own; fix warnings first.</div>
   </div>
 
   ${devices(result, opts.baseUrl, opts.inlineShots)}

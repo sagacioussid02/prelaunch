@@ -4,9 +4,10 @@
  * Grading (from the MVP spec): 100-point scale, start at 100 and subtract
  * per finding — blocker −15, warning −5, info −1, floored at 0.
  * Bands: A+ 95+, A 90+, B 80+, C 70+, D 60+, F below.
- * A complete report with zero blockers and a C or better earns the
- * "Ready to launch" banner; a partial one (browser checks unavailable), or a
- * D or F, never does.
+ * The report's launch verdict (lib/verdict.ts, issue #62): a complete scan
+ * with zero blockers and a D or better is ready to launch, with its
+ * warnings called polish; a partial one (browser checks unavailable), or an
+ * F, never is.
  */
 
 import type { Check, CheckOutcome, CheckProgress, Finding, HostPlan, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
