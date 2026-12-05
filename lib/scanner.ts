@@ -165,6 +165,7 @@ export async function runScan(
         status: "done",
         outcome: r.outcome,
         ...(r.reason ? { reason: r.reason } : {}),
+        ...(ctx.summaries?.[c.id] ? { summary: ctx.summaries[c.id] } : {}),
         ms: r.ms,
         findingCount: r.findings.length,
         worst: r.findings.sort((a, b) => rank[a.severity] - rank[b.severity])[0]?.severity,

@@ -169,6 +169,20 @@ const simA11y: Check = {
   },
 };
 
+/** "Loaded in 2.1s · LCP 1.4s · CLS 0.02 · 1.3 MB in 42 requests" for the report card (issue #64). */
+export function perfSummary(s: { loadMs: number; lcp: number | null; cls: number | null; transferKB: number; requestCount: number }): string {
+  const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+  const size = s.transferKB >= 1024 ? `${(s.transferKB / 1024).toFixed(1)} MB` : `${Math.round(s.transferKB)} KB`;
+  return [
+    `Loaded in ${secs(s.loadMs)}`,
+    s.lcp != null && s.lcp > 0 ? `LCP ${secs(s.lcp)}` : null,
+    s.cls != null ? `CLS ${Number(s.cls.toFixed(2))}` : null,
+    `${size} in ${s.requestCount} request${s.requestCount === 1 ? "" : "s"}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
+
 const simPerf: Check = {
   id: "sim-perf",
   name: "Performance vitals",
@@ -183,6 +197,7 @@ const simPerf: Check = {
     if (s.navError) pageDidNotLoad(s.navError);
     const out: Finding[] = [];
     const loc = `${ctx.target} (desktop)`;
+    (ctx.summaries ??= {})["sim-perf"] = perfSummary(s);
     if (s.lcp != null && s.lcp > 4000) out.push(f("sim-perf", "warning", `Largest Contentful Paint is ${(s.lcp / 1000).toFixed(1)}s (target under 2.5s)`, loc, "Optimize the hero image/font, use next/image and preload critical assets.", "https://web.dev/articles/lcp"));
     else if (s.lcp != null && s.lcp > 2500) out.push(f("sim-perf", "info", `Largest Contentful Paint is ${(s.lcp / 1000).toFixed(1)}s (target under 2.5s)`, loc, "Optimize the hero image/font and trim render-blocking scripts.", "https://web.dev/articles/lcp"));
     if (s.cls != null && s.cls > 0.25) out.push(f("sim-perf", "warning", `Layout shifts a lot while loading (CLS ${s.cls})`, loc, "Reserve space for images, ads and late-loading fonts.", "https://web.dev/articles/cls"));

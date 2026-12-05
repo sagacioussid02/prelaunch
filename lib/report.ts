@@ -9,6 +9,9 @@ import type { CheckOutcome, CheckProgress, Finding, ScanResult } from "./checks/
 import { checkOutcome } from "./checks/types.ts";
 import { metaFor } from "./checks/meta.ts";
 import { APIFY_STORE_URL } from "./links.ts";
+import type { SurgeForecast } from "./surge/model.ts";
+import { roughly } from "./surge/model.ts";
+import { PLANS, RESOURCES } from "./surge/pricing.ts";
 
 /** Lowest score (grade C) that can be called ready to launch when nothing blocks it. */
 export const LAUNCH_READY_SCORE = 70;
@@ -117,6 +120,7 @@ export const REPORT_CSS = `
 .pl-check-head{display:flex;gap:10px;align-items:center;font-weight:600}
 .pl-ico{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;color:#06130a}
 .pl-check p{margin:8px 0 0;color:var(--muted);font-size:13px;line-height:1.5}
+.pl-check .pl-headline{color:var(--text);font-weight:600;font-size:14px}
 .pl-check details{margin-top:8px;font-size:13px;color:var(--muted)}
 .pl-check summary{cursor:pointer;color:#7cb7ff}
 .pl-check .pl-reason{color:#fca5a5}
@@ -156,7 +160,41 @@ const OUTCOME_STYLE: Record<CheckOutcome | "pending", { color: string; icon: str
   pending: { color: "#334155", icon: "…", label: "Pending" },
 };
 
-function checkCard(p: CheckProgress, i: number): string {
+function usd(n: number): string {
+  return n >= 100 ? `$${Math.round(n).toLocaleString("en-US")}` : `$${n.toFixed(2).replace(/\.00$/, "")}`;
+}
+
+/**
+ * "Hobby handles about 100,000 visitors (2 pages each); first limit: CDN
+ * requests. 10,000 visitors on Pro: about $20 a month." Built from the
+ * forecast stored on the result, so older scans get it too (issue #64).
+ */
+export function forecastHeadline(fc: SurgeForecast): string {
+  const g = fc.graded;
+  const plan = (PLANS[g.plan]?.name ?? g.plan).replace(/^Vercel /, "");
+  const limit = g.firstLimit ? RESOURCES[g.firstLimit].label : null;
+  let out =
+    g.capacityVisitors == null || !limit
+      ? `No ${plan} limit runs out at any launch size we model`
+      : g.capacityVisitors === 0
+        ? `${plan}'s ${limit} limit is used up by the site alone`
+        : `${plan} handles about ${roughly(g.capacityVisitors)} visitors (${g.pagesPerVisitor} pages each); first limit: ${limit}`;
+  if (g.plan !== "pro" && fc.pro) {
+    out += `. ${roughly(fc.pro.visitors)} visitors on Pro: about ${usd(fc.pro.estimatedMonthlyUsd)} a month`;
+  }
+  return `${out}.`;
+}
+
+/** The figure a check card leads with: what the check measured, or for the forecast, what it projects. */
+function headlineFor(p: CheckProgress, result?: ScanResult): string | undefined {
+  if (p.summary) return p.summary;
+  if (p.id === "surge-forecast" && result?.forecast && checkOutcome(p) && checkOutcome(p) !== "not_run" && checkOutcome(p) !== "failed") {
+    return forecastHeadline(result.forecast);
+  }
+  return undefined;
+}
+
+function checkCard(p: CheckProgress, i: number, result?: ScanResult): string {
   const meta = metaFor(p.id);
   const outcome = checkOutcome(p) ?? "pending";
   const n = p.findingCount ?? 0;
@@ -167,11 +205,12 @@ function checkCard(p: CheckProgress, i: number): string {
   const reason = p.reason && (outcome === "failed" || outcome === "not_run")
     ? `<p class="pl-reason"><b>${outcome === "failed" ? "Why it failed" : "Why it didn't run"}:</b> ${esc(p.reason)}</p>`
     : "";
+  const headline = headlineFor(p, result);
   return `
   <div class="pl-check pl-tilt rise pl-${outcome}" style="--i:${i}">
     <div class="pl-check-head"><span class="pl-ico" style="background:${color}">${icon}</span>
       <span>${esc(p.name)}</span><span class="count" style="margin-left:auto">${label}</span></div>
-    <p>${esc(meta.looksFor)}</p>${reason}
+    ${headline ? `<p class="pl-headline">${esc(headline)}</p>` : ""}<p>${esc(meta.looksFor)}</p>${reason}
     <details><summary>Why it matters</summary><p>${esc(meta.why)}</p></details>
   </div>`;
 }
@@ -290,7 +329,7 @@ export function renderReportBody(
     .map((p, i) => {
       const head = p.category !== lastCat ? `<div class="pl-cat">${esc(p.category)}</div>` : "";
       lastCat = p.category;
-      return head + checkCard(p, i);
+      return head + checkCard(p, i, result);
     })
     .join("");
 
