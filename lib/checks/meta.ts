@@ -5,12 +5,22 @@ export interface CheckMeta {
   looksFor: string;
   /** Why a failure matters */
   why: string;
+  /**
+   * For owner-only checks (issue #63): how to check it by hand when a
+   * public scan skipped it, and a page with more detail.
+   */
+  selfCheck?: { steps: string; link?: string };
 }
 
 export const CHECK_META: Record<string, CheckMeta> = {
   "client-bundle-secrets": {
     looksFor: "Downloads your JavaScript bundles and hunts for API keys, tokens and passwords that anyone can read.",
     why: "Anything in client JS is public. A leaked secret key lets attackers run up your bills or read your data.",
+    selfCheck: {
+      steps:
+        "Run `next build`, then search .next/static for key prefixes such as sk_live_, sk-, AKIA, ghp_ and service_role. Only variables named NEXT_PUBLIC_ reach the browser, so make sure no secret has that prefix.",
+      link: "https://nextjs.org/docs/app/guides/environment-variables#bundling-environment-variables-for-the-browser",
+    },
   },
   "exposed-env": {
     looksFor: "Requests common paths like /.env and /.git/config to see if config files are publicly reachable.",
@@ -23,14 +33,29 @@ export const CHECK_META: Record<string, CheckMeta> = {
   "supabase-anon-exposed": {
     looksFor: "Finds Supabase keys in the page and checks they are the safe 'anon' kind, not 'service-role'.",
     why: "A service-role key bypasses all row-level security and exposes the whole database.",
+    selfCheck: {
+      steps:
+        "Search your page source and JavaScript files for Supabase keys. A key starting with sb_secret_ must never appear; a legacy key starting with eyJ must decode (in any JWT decoder) to role anon, never service_role. Then confirm row-level security is on for every table in the Supabase dashboard.",
+      link: "https://supabase.com/docs/guides/api/api-keys",
+    },
   },
   "unprotected-api": {
     looksFor: "Calls common API paths without credentials to see which ones answer with data.",
     why: "Open API routes let strangers read or change data without logging in.",
+    selfCheck: {
+      steps:
+        "In a private browser window, signed out, open each route under /api that returns user or account data. Every one should answer 401 or 403, not data.",
+      link: "https://nextjs.org/docs/app/guides/authentication",
+    },
   },
   "preview-protection": {
     looksFor: "Checks whether this deployment looks like an unprotected Vercel preview.",
     why: "Unprotected previews leak unreleased work and are indexed by search engines.",
+    selfCheck: {
+      steps:
+        "In your Vercel project, open Settings, then Deployment Protection, and check that Vercel Authentication covers preview deployments. Then open a preview URL in a private window: it should ask you to log in.",
+      link: "https://vercel.com/docs/deployment-protection",
+    },
   },
   "security-headers": {
     looksFor: "Reads response headers: CSP, HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy and HTTPS redirect.",

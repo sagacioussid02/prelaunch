@@ -100,6 +100,11 @@ export async function runOne(check: Check, ctx: ScanContext): Promise<RunOutcome
   }
 }
 
+/** Checks that never run in `mode` (for passive: the owner-only ones). */
+export function skippedChecks(mode: ScanMode): Check[] {
+  return registry.filter((c) => !c.modes.includes(mode));
+}
+
 export function initialProgress(mode: ScanMode): CheckProgress[] {
   return registry
     .filter((c) => c.modes.includes(mode))
@@ -112,9 +117,14 @@ export function initialProgress(mode: ScanMode): CheckProgress[] {
     }));
 }
 
-/** Reason shown for checks that only run in site-owner ("full") scans. */
+/**
+ * Reason shown for checks that only run in site-owner ("full") scans.
+ * Issue #63: it used to point at a deploy hook, but monitors run public
+ * scans too, so it now says what was skipped and why, and each card
+ * carries steps to check it by hand (CHECK_META[id].selfCheck).
+ */
 export const OWNER_ONLY_REASON =
-  "Runs only in a site-owner scan (set up through a deploy hook), because it probes the site more deeply.";
+  "Skipped in a public scan: it probes the site more deeply, so it runs only in a site-owner scan. You can check it yourself with the steps below.";
 
 /**
  * Progress list for a scan: every check that runs in `mode`, then the
@@ -132,6 +142,7 @@ export function scanProgress(mode: ScanMode): CheckProgress[] {
       status: "done" as const,
       outcome: "not_run" as const,
       reason: OWNER_ONLY_REASON,
+      ownerOnly: true,
       findingCount: 0,
     }));
   return [...initialProgress(mode), ...skipped];

@@ -86,12 +86,22 @@ export interface CheckProgress {
   outcome?: CheckOutcome;
   /** Why a check failed or did not run, in plain language */
   reason?: string;
+  /**
+   * True for a check skipped because it runs only in a site-owner scan
+   * (issue #63). Older stored results lack it; use isOwnerOnlySkip().
+   */
+  ownerOnly?: boolean;
   findingCount?: number;
   worst?: Severity;
   ms?: number;
 }
 
 export type CheckOutcome = "passed" | "issues" | "failed" | "not_run";
+
+/** True when a progress entry is a check skipped because it needs a site-owner scan. */
+export function isOwnerOnlySkip(p: CheckProgress): boolean {
+  return p.outcome === "not_run" && (p.ownerOnly === true || /site-owner scan/i.test(p.reason ?? ""));
+}
 
 /** Outcome of a progress entry, derived for results stored before `outcome` existed. */
 export function checkOutcome(p: CheckProgress): CheckOutcome | undefined {
