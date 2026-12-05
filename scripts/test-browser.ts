@@ -66,6 +66,17 @@ function handler(req: IncomingMessage, res: ServerResponse) {
     );
     return;
   }
+  if (url === "/elements") {
+    // Issue #67: findings must name the elements behind their counts.
+    res.end(
+      `<html lang="en"><head><title>elements</title><meta name="viewport" content="width=device-width, initial-scale=1"></head><body>` +
+        `<h1>Elements fixture</h1><p>Some visible text for the scanner to read, render and measure.</p>` +
+        `<button id="tiny" style="display:block;width:14px;height:14px;padding:0">x</button>` +
+        `<input name="email" type="email">` +
+        `<div class="wide-banner" style="width:900px">too wide</div></body></html>`,
+    );
+    return;
+  }
   if (url === "/blank") {
     res.end(`<html><head><title>blank</title></head><body><div id="app"></div></body></html>`);
     return;
@@ -130,6 +141,18 @@ async function main() {
       check("A4e a page that needs a POST on load to render is not read as blank", post.textLength >= BLANK_TEXT_MIN, `textLength=${post.textLength}`);
       const blank = await session.visit(`${target}/blank`);
       check("A4f a page that never renders is still read as blank", blank.textLength < BLANK_TEXT_MIN, `textLength=${blank.textLength}`);
+    }
+    await closeSession(ctx);
+  }
+  {
+    const ctx = freshCtx(`${target}/elements`, "browser-test-elements");
+    const session = await getSession(ctx);
+    if (session) {
+      const m = await session.snapshot("mobile");
+      const smp = m.samples ?? {};
+      check("A5a small tap targets are named with their size", (smp.smallTapTargets ?? []).some((x) => /^button#tiny "x" \(14×14px\)$/.test(x)), JSON.stringify(smp.smallTapTargets));
+      check("A5b unlabeled fields are named", (smp.inputsNoLabel ?? []).some((x) => x.startsWith('input[name="email"]')), JSON.stringify(smp.inputsNoLabel));
+      check("A5c the element wider than the screen is named", (smp.overflow ?? []).some((x) => x.startsWith("div.wide-banner")), JSON.stringify(smp.overflow));
     }
     await closeSession(ctx);
   }

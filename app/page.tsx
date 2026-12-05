@@ -2,7 +2,6 @@ import { APIFY_STORE_URL } from "@/lib/links";
 import { initialProgress, skippedChecks } from "@/lib/scanner";
 import { listNames } from "@/lib/report";
 import ScanForm from "./components/ScanForm";
-import WaitlistForm from "./components/WaitlistForm";
 import LaunchPassForm from "./components/LaunchPassForm";
 import { launchPassPriceUsd } from "@/lib/launchpass";
 
@@ -48,7 +47,14 @@ export default function Home() {
 
       <LaunchPassForm priceUsd={launchPassPriceUsd()} source="landing" />
 
-      <WaitlistForm />
+      {/* Issue #70: monitoring is live, so the homepage says what the report offers (no waitlist). */}
+      <section className="panel">
+        <h3>Monitor every deploy</h3>
+        <p className="muted" style={{ margin: 0 }}>
+          The audit above is one-off. To keep watching, turn on monitoring from your report: we re-audit the
+          site after each production deploy and alert you to new blockers. Free includes 1 monitor.
+        </p>
+      </section>
 
       <footer
         className="muted"

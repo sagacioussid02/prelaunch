@@ -9,6 +9,9 @@ import type { CheckOutcome, CheckProgress, Finding, ScanResult } from "./checks/
 import { checkOutcome, isOwnerOnlySkip } from "./checks/types.ts";
 import { metaFor } from "./checks/meta.ts";
 import { APIFY_STORE_URL } from "./links.ts";
+import type { SurgeForecast } from "./surge/model.ts";
+import { roughly } from "./surge/model.ts";
+import { PLANS, RESOURCES } from "./surge/pricing.ts";
 import { launchVerdict } from "./verdict.ts";
 
 export { LAUNCH_READY_SCORE } from "./verdict.ts";
@@ -121,6 +124,7 @@ export const REPORT_CSS = `
 .pl-check-head{display:flex;gap:10px;align-items:center;font-weight:600}
 .pl-ico{flex:none;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;font-size:13px;font-weight:800;color:#06130a}
 .pl-check p{margin:8px 0 0;color:var(--muted);font-size:13px;line-height:1.5}
+.pl-check .pl-headline{color:var(--text);font-weight:600;font-size:14px}
 .pl-check details{margin-top:8px;font-size:13px;color:var(--muted)}
 .pl-check summary{cursor:pointer;color:#7cb7ff}
 .pl-check .pl-reason{color:#fca5a5}
@@ -144,7 +148,14 @@ export const REPORT_CSS = `
 .pl-step{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
 .pl-gain{color:#0b0f14;font-weight:800;border-radius:8px;padding:4px 10px;font-size:14px}
 .pl-after{color:var(--muted);font-size:13px;white-space:nowrap;padding-top:4px}
-@media print{.pl-actions,#monitor-slot{display:none}.pl *{animation:none!important}}
+.pl-share{display:grid;gap:12px}
+.pl-share-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.pl-share code,.pl-share pre{flex:1 1 260px;min-width:0;font-family:ui-monospace,monospace;font-size:12px;color:#c3cfdc;background:#0d1520;border-radius:8px;padding:8px 10px;margin:0;word-break:break-all;white-space:pre-wrap}
+.pl-share pre{max-height:320px;overflow:auto;flex-basis:100%}
+.pl-share summary{cursor:pointer;color:#7cb7ff;font-size:14px}
+.pl-share details[open] summary{margin-bottom:10px}
+.pl-share .pl-btn{padding:8px 14px;font-size:14px;border:0;cursor:pointer;font-family:inherit}
+@media print{.pl-actions,#monitor-slot,.pl-share-wrap{display:none}.pl *{animation:none!important}}
 .pl-btn{display:inline-block;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none;background:#e8edf2;color:#0b0f14!important}
 .pl-cta{margin-top:40px;background:linear-gradient(160deg,#142033,#0d141d);border:1px solid var(--line);border-radius:20px;padding:26px;text-align:center}
 .pl-meta{margin-top:32px;font-size:12px;color:#5f7186;text-align:center}
@@ -160,12 +171,46 @@ const OUTCOME_STYLE: Record<CheckOutcome | "pending", { color: string; icon: str
   pending: { color: "#334155", icon: "…", label: "Pending" },
 };
 
+function usd(n: number): string {
+  return n >= 100 ? `$${Math.round(n).toLocaleString("en-US")}` : `$${n.toFixed(2).replace(/\.00$/, "")}`;
+}
+
+/**
+ * "Hobby handles about 100,000 visitors (2 pages each); first limit: CDN
+ * requests. 10,000 visitors on Pro: about $20 a month." Built from the
+ * forecast stored on the result, so older scans get it too (issue #64).
+ */
+export function forecastHeadline(fc: SurgeForecast): string {
+  const g = fc.graded;
+  const plan = (PLANS[g.plan]?.name ?? g.plan).replace(/^Vercel /, "");
+  const limit = g.firstLimit ? RESOURCES[g.firstLimit].label : null;
+  let out =
+    g.capacityVisitors == null || !limit
+      ? `No ${plan} limit runs out at any launch size we model`
+      : g.capacityVisitors === 0
+        ? `${plan}'s ${limit} limit is used up by the site alone`
+        : `${plan} handles about ${roughly(g.capacityVisitors)} visitors (${g.pagesPerVisitor} pages each); first limit: ${limit}`;
+  if (g.plan !== "pro" && fc.pro) {
+    out += `. ${roughly(fc.pro.visitors)} visitors on Pro: about ${usd(fc.pro.estimatedMonthlyUsd)} a month`;
+  }
+  return `${out}.`;
+}
+
+/** The figure a check card leads with: what the check measured, or for the forecast, what it projects. */
+function headlineFor(p: CheckProgress, result?: ScanResult): string | undefined {
+  if (p.summary) return p.summary;
+  if (p.id === "surge-forecast" && result?.forecast && checkOutcome(p) && checkOutcome(p) !== "not_run" && checkOutcome(p) !== "failed") {
+    return forecastHeadline(result.forecast);
+  }
+  return undefined;
+}
+
 /** "A, B and C" */
 export function listNames(names: string[]): string {
   return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
 }
 
-function checkCard(p: CheckProgress, i: number): string {
+function checkCard(p: CheckProgress, i: number, result?: ScanResult): string {
   const meta = metaFor(p.id);
   const outcome = checkOutcome(p) ?? "pending";
   const n = p.findingCount ?? 0;
@@ -176,6 +221,7 @@ function checkCard(p: CheckProgress, i: number): string {
   const reason = p.reason && (outcome === "failed" || outcome === "not_run")
     ? `<p class="pl-reason"><b>${outcome === "failed" ? "Why it failed" : "Why it didn't run"}:</b> ${esc(p.reason)}</p>`
     : "";
+  const headline = headlineFor(p, result);
   // Issue #63: a check skipped because it needs a site-owner scan says how to check it by hand.
   const self = isOwnerOnlySkip(p) && meta.selfCheck
     ? `<p class="pl-self"><b>Check it yourself:</b> ${esc(meta.selfCheck.steps)}${
@@ -186,7 +232,7 @@ function checkCard(p: CheckProgress, i: number): string {
   <div class="pl-check pl-tilt rise pl-${outcome}" style="--i:${i}">
     <div class="pl-check-head"><span class="pl-ico" style="background:${color}">${icon}</span>
       <span>${esc(p.name)}</span><span class="count" style="margin-left:auto">${label}</span></div>
-    <p>${esc(meta.looksFor)}</p>${reason}${self}
+    ${headline ? `<p class="pl-headline">${esc(headline)}</p>` : ""}<p>${esc(meta.looksFor)}</p>${reason}${self}
     <details><summary>Why it matters</summary><p>${esc(meta.why)}</p></details>
   </div>`;
 }
@@ -207,7 +253,7 @@ export function outcomeSummary(progress: CheckProgress[]): string {
 }
 
 function findingCard(f: Finding, i: number): string {
-  const why = metaFor(f.checkId).why;
+  const why = f.why ?? metaFor(f.checkId).why;
   return `
   <div class="pl-f rise" style="--c:${SEVERITY_COLOR[f.severity]};--i:${i}">
     <div class="pl-f-head">
@@ -250,7 +296,7 @@ function improvementPlan(result: ScanResult): string {
   <h2>How to improve your grade</h2>
   <p class="sub">${
     reached
-      ? `Your score is ${result.score}. Fixing these ${steps.length} item${steps.length > 1 ? "s" : ""}, in this order, lifts it to ${score} (grade C or better). They are ranked by points gained, so the first fixes matter most.`
+      ? `Your score is ${result.score}. Fixing ${steps.length > 1 ? `these ${steps.length} items, in this order,` : "this 1 item"} lifts it to ${score} (grade C or better). They are ranked by points gained, so the first fixes matter most.`
       : `Your score is ${result.score}. Fixing everything below gets you to ${score}; no single area is enough on its own.`
   }</p>
   <ol class="pl-plan">${rows}</ol>
@@ -272,6 +318,84 @@ function devices(result: ScanResult, baseUrl: string, inline?: Record<string, st
   <h2>What your visitors see</h2>
   <p class="sub">Screenshots taken by a real Chrome browser while the live simulations ran. Hover to straighten.</p>
   <div class="pl-devices rise">${figs}</div>`;
+}
+
+const CHECKLIST_SECTIONS: Array<[Finding["severity"], string]> = [
+  ["blocker", "Blockers: fix before launch"],
+  ["warning", "Warnings: worth fixing soon"],
+  ["info", "Nice to have"],
+];
+
+/**
+ * Plain Markdown checklist of the findings, to hand to a developer
+ * (issue #65). No styling, no scores per item: what, where, how to fix.
+ */
+export function renderChecklist(result: ScanResult, reportUrl: string): string {
+  const host = (() => {
+    try {
+      return new URL(result.url).host;
+    } catch {
+      return result.url;
+    }
+  })();
+  const date = (result.finishedAt ?? result.startedAt).slice(0, 10);
+  const lines = [
+    `# Pre-launch checklist: ${host}`,
+    "",
+    `Grade ${result.grade} (${result.score}/100) from a PreLaunch Check scan of ${result.url} on ${date}.`,
+    `Full report: ${reportUrl}`,
+  ];
+  if (!result.findings.length) {
+    lines.push("", "No issues found in the checks that ran.");
+  }
+  for (const [sev, heading] of CHECKLIST_SECTIONS) {
+    const list = result.findings.filter((f) => f.severity === sev);
+    if (!list.length) continue;
+    lines.push("", `## ${heading}`, "");
+    for (const f of list) {
+      lines.push(`- [ ] **${f.title}**`);
+      if (f.location) lines.push(`  - Where: ${f.location}`);
+      lines.push(`  - Fix: ${f.fix}${f.fixLink ? ` (${f.fixLink})` : ""}`);
+    }
+  }
+  return lines.join("\n") + "\n";
+}
+
+/**
+ * Share block for the live report page (issue #65): link, badge, checklist.
+ * When baseUrl is empty the client fills in "{origin}" (see ReportShell).
+ */
+function shareSection(result: ScanResult, baseUrl: string): string {
+  const origin = baseUrl || "{origin}";
+  const id = encodeURIComponent(result.id);
+  const reportUrl = `${origin}/r/${id}`;
+  const badgeUrl = `${origin}/api/badge/${id}.svg`;
+  const badgeMd = `[![PreLaunch Check grade ${result.grade}](${badgeUrl})](${reportUrl})`;
+  return `
+  <div class="pl-share-wrap">
+  <h2>Share this report</h2>
+  <p class="sub">Send the link, put the grade badge in your README, or hand your developer a plain checklist.</p>
+  <div class="pl-share">
+    <div class="pl-share-row">
+      <button type="button" class="pl-btn" data-share>Share</button>
+      <code id="pl-share-link" data-origin>${esc(reportUrl)}</code>
+      <button type="button" class="pl-btn pl-btn2" data-copy-target="pl-share-link" data-copied="Link copied">Copy link</button>
+    </div>
+    <div class="pl-share-row">
+      <img src="${esc(baseUrl)}/api/badge/${id}.svg" alt="PreLaunch Check grade ${esc(result.grade)} badge" height="20">
+      <code id="pl-share-badge" data-origin>${esc(badgeMd)}</code>
+      <button type="button" class="pl-btn pl-btn2" data-copy-target="pl-share-badge" data-copied="Badge copied">Copy badge Markdown</button>
+    </div>
+    <div class="pl-share-row"><details style="flex:1">
+      <summary>Plain checklist for your developer</summary>
+      <pre id="pl-share-checklist" data-origin>${esc(renderChecklist(result, reportUrl))}</pre>
+      <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">
+        <button type="button" class="pl-btn pl-btn2" data-copy-target="pl-share-checklist" data-copied="Checklist copied">Copy checklist</button>
+        <a class="pl-btn pl-btn2" href="${esc(baseUrl)}/api/report/${id}?format=md" download>⬇ Download (.md)</a>
+      </div>
+    </details></div>
+  </div>
+  </div>`;
 }
 
 export function renderReportBody(
@@ -311,7 +435,7 @@ export function renderReportBody(
     .map((p, i) => {
       const head = p.category !== lastCat ? `<div class="pl-cat">${esc(p.category)}</div>` : "";
       lastCat = p.category;
-      return head + checkCard(p, i);
+      return head + checkCard(p, i, result);
     })
     .join("");
 
@@ -395,10 +519,11 @@ export function renderReportBody(
       ? `<a class="pl-btn pl-btn2" href="${esc(opts.baseUrl)}/api/report/${esc(result.id)}" download>⬇ Download report (HTML)</a><a class="pl-btn pl-btn2" href="${esc(opts.baseUrl)}/api/report/${esc(result.id)}?format=json" download>⬇ JSON</a>`
       : ""
   }</div>
+  ${opts.downloads ? shareSection(result, opts.baseUrl) : ""}
   ${cta}
 
   <div class="pl-meta">
-    Scanned ${esc(result.url)} · ${esc(date)} · ${result.durationMs ?? "?"}ms · mode: ${esc(result.mode)} · PreLaunch Check prototype
+    Scanned ${esc(result.url)} · ${esc(date)} · ${result.durationMs ?? "?"}ms · mode: ${esc(result.mode)} · PreLaunch Check
     <br>Scanning many sites at once? Run these checks on the <a href="${APIFY_STORE_URL}">Apify Store</a>, paid per scan.
   </div>
 </div>`;

@@ -50,6 +50,12 @@ export interface ScanContext {
   surge?: unknown;
   /** Launch traffic forecast, set by the surge-forecast check and copied to the result */
   forecast?: SurgeForecast;
+  /**
+   * Headline figure a check measured, by check id (e.g. "Loaded in 2.1s ·
+   * LCP 1.4s"). The runner copies it onto that check's progress entry so the
+   * report can show numbers, not just "Passed" (issue #64).
+   */
+  summaries?: Record<string, string>;
 }
 
 export interface Screenshot {
@@ -94,6 +100,8 @@ export interface CheckProgress {
   findingCount?: number;
   worst?: Severity;
   ms?: number;
+  /** Headline figure the check measured, shown on its report card (see ScanContext.summaries) */
+  summary?: string;
 }
 
 export type CheckOutcome = "passed" | "issues" | "failed" | "not_run";
@@ -142,6 +150,11 @@ export interface Finding {
   fix: string;
   /** Docs link for the fix (optional) */
   fixLink?: string;
+  /**
+   * One-line impact of this particular finding. Optional: when absent the
+   * report falls back to the check's general "why it matters" line.
+   */
+  why?: string;
 }
 
 export interface Check {

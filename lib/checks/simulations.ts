@@ -71,6 +71,19 @@ function pageDidNotLoad(navError: string): never {
   throw new CheckNotRun(`The page didn't load in the browser (${navError}), so there was nothing to test.`);
 }
 
+
+/**
+ * Location for a layout or accessibility finding: the page, then the
+ * elements behind the count, so the fix can be found in the code (issue #67).
+ * "https://x.test: a.nav "Docs" (20×18px); button.icon (16×16px) and 25 more"
+ */
+export function withElements(target: string, total: number, samples: string[] | undefined): string {
+  const list = (samples ?? []).filter(Boolean);
+  if (!list.length) return target;
+  const more = total > list.length ? ` and ${total - list.length} more` : "";
+  return `${target}: ${list.join("; ")}${more}`;
+}
+
 const simLoad: Check = {
   id: "sim-load",
   name: "Real browser load",
@@ -131,13 +144,13 @@ const simMobile: Check = {
     }
     for (const s of [mobile, tablet]) {
       if (s.overflowX) {
-        out.push(f("sim-mobile", "warning", `Page scrolls sideways on ${s.viewport} (content ${s.scrollWidth}px wide in a ${s.innerWidth}px screen)`, ctx.target, "Find the element wider than the viewport (images, tables, fixed widths) and make it responsive."));
+        out.push(f("sim-mobile", "warning", `Page scrolls sideways on ${s.viewport} (content ${s.scrollWidth}px wide in a ${s.innerWidth}px screen)`, withElements(ctx.target, s.samples?.overflow?.length ?? 0, s.samples?.overflow), s.samples?.overflow?.length ? "Make the elements listed responsive: max-width: 100% on images and media, overflow-x: auto on tables and code blocks, and no fixed widths wider than the screen." : "Find the element wider than the viewport (images, tables, fixed widths) and make it responsive."));
       }
     }
     if (mobile.smallTapTargets > 8) {
-      out.push(f("sim-mobile", "warning", `${mobile.smallTapTargets} tap targets are smaller than 24px on phone`, ctx.target, "Give buttons and links at least 44×44px of tappable area.", "https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html"));
+      out.push(f("sim-mobile", "warning", `${mobile.smallTapTargets} tap targets are smaller than 24px on phone`, withElements(ctx.target, mobile.smallTapTargets, mobile.samples?.smallTapTargets), "Give the buttons and links listed at least 24×24px of tappable area (44×44px is better), with padding or min-height/min-width, or space them 24px apart.", "https://www.w3.org/WAI/WCAG22/Understanding/target-size-minimum.html"));
     } else if (mobile.smallTapTargets > 0) {
-      out.push(f("sim-mobile", "info", `${mobile.smallTapTargets} small tap target${mobile.smallTapTargets > 1 ? "s" : ""} on phone`, ctx.target, "Aim for 44×44px touch targets."));
+      out.push(f("sim-mobile", "info", `${mobile.smallTapTargets} small tap target${mobile.smallTapTargets > 1 ? "s" : ""} on phone`, withElements(ctx.target, mobile.smallTapTargets, mobile.samples?.smallTapTargets), "Give the elements listed at least 24×24px of tappable area; aim for 44×44px."));
     }
     if (mobile.tinyText > 5) {
       out.push(f("sim-mobile", "info", `${mobile.tinyText} text elements use a font under 12px`, ctx.target, "Use at least 14–16px for body text on mobile."));
@@ -160,14 +173,28 @@ const simA11y: Check = {
     if (s.navError) pageDidNotLoad(s.navError);
     const out: Finding[] = [];
     if (!s.htmlLang) out.push(f("sim-a11y", "warning", "<html> has no lang attribute", ctx.target, "Add lang=\"en\" (or your language) to the <html> tag."));
-    if (s.imgNoAlt) out.push(f("sim-a11y", "warning", `${s.imgNoAlt} image${s.imgNoAlt > 1 ? "s" : ""} without alt text`, ctx.target, "Add alt text, or alt=\"\" for decorative images."));
-    if (s.inputsNoLabel) out.push(f("sim-a11y", "warning", `${s.inputsNoLabel} form field${s.inputsNoLabel > 1 ? "s" : ""} without a label`, ctx.target, "Associate a <label for> or aria-label with each field."));
-    if (s.buttonsNoName) out.push(f("sim-a11y", "warning", `${s.buttonsNoName} button${s.buttonsNoName > 1 ? "s" : ""} with no accessible name`, ctx.target, "Add visible text or aria-label to icon-only buttons."));
+    if (s.imgNoAlt) out.push(f("sim-a11y", "warning", `${s.imgNoAlt} image${s.imgNoAlt > 1 ? "s" : ""} without alt text`, withElements(ctx.target, s.imgNoAlt, s.samples?.imgNoAlt), "Add alt text, or alt=\"\" for decorative images."));
+    if (s.inputsNoLabel) out.push(f("sim-a11y", "warning", `${s.inputsNoLabel} form field${s.inputsNoLabel > 1 ? "s" : ""} without a label`, withElements(ctx.target, s.inputsNoLabel, s.samples?.inputsNoLabel), "Associate a <label for> or aria-label with each field."));
+    if (s.buttonsNoName) out.push(f("sim-a11y", "warning", `${s.buttonsNoName} button${s.buttonsNoName > 1 ? "s" : ""} with no accessible name`, withElements(ctx.target, s.buttonsNoName, s.samples?.buttonsNoName), "Add visible text or aria-label to icon-only buttons."));
     if (s.h1Count === 0) out.push(f("sim-a11y", "info", "Page has no <h1> heading", ctx.target, "Add one descriptive <h1> per page."));
     if (s.h1Count > 1) out.push(f("sim-a11y", "info", `Page has ${s.h1Count} <h1> headings`, ctx.target, "Use a single <h1> and <h2>/<h3> beneath it."));
     return out;
   },
 };
+
+/** "Loaded in 2.1s · LCP 1.4s · CLS 0.02 · 1.3 MB in 42 requests" for the report card (issue #64). */
+export function perfSummary(s: { loadMs: number; lcp: number | null; cls: number | null; transferKB: number; requestCount: number }): string {
+  const secs = (ms: number) => `${(ms / 1000).toFixed(1)}s`;
+  const size = s.transferKB >= 1024 ? `${(s.transferKB / 1024).toFixed(1)} MB` : `${Math.round(s.transferKB)} KB`;
+  return [
+    `Loaded in ${secs(s.loadMs)}`,
+    s.lcp != null && s.lcp > 0 ? `LCP ${secs(s.lcp)}` : null,
+    s.cls != null ? `CLS ${Number(s.cls.toFixed(2))}` : null,
+    `${size} in ${s.requestCount} request${s.requestCount === 1 ? "" : "s"}`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
+}
 
 const simPerf: Check = {
   id: "sim-perf",
@@ -183,6 +210,7 @@ const simPerf: Check = {
     if (s.navError) pageDidNotLoad(s.navError);
     const out: Finding[] = [];
     const loc = `${ctx.target} (desktop)`;
+    (ctx.summaries ??= {})["sim-perf"] = perfSummary(s);
     if (s.lcp != null && s.lcp > 4000) out.push(f("sim-perf", "warning", `Largest Contentful Paint is ${(s.lcp / 1000).toFixed(1)}s (target under 2.5s)`, loc, "Optimize the hero image/font, use next/image and preload critical assets.", "https://web.dev/articles/lcp"));
     else if (s.lcp != null && s.lcp > 2500) out.push(f("sim-perf", "info", `Largest Contentful Paint is ${(s.lcp / 1000).toFixed(1)}s (target under 2.5s)`, loc, "Optimize the hero image/font and trim render-blocking scripts.", "https://web.dev/articles/lcp"));
     if (s.cls != null && s.cls > 0.25) out.push(f("sim-perf", "warning", `Layout shifts a lot while loading (CLS ${s.cls})`, loc, "Reserve space for images, ads and late-loading fonts.", "https://web.dev/articles/cls"));

@@ -67,8 +67,44 @@ const LIMIT_FIX: Record<Resource, string> = {
     "Use fewer image variants: set `sizes` on next/image, trim images.deviceSizes and imageSizes in next.config.ts, or serve already-sized files from /public.",
 };
 
-const ASSET_HEADERS_FIX =
-  "Give static files a long cache in next.config.ts: `async headers() { return [{ source: '/:all*(svg|png|jpg|webp|avif|woff2|ico)', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }] }] }`. Use `max-age=31536000, immutable` only for files whose name changes when their content does.";
+const DEFAULT_ASSET_EXTS = ["svg", "png", "jpg", "webp", "avif", "woff2", "ico"];
+
+function isImageOptimizerPath(path: string): boolean {
+  return /^\/_(next|vercel)\/image(\/|\?|$)/.test(path);
+}
+
+/** Extensions of the flagged files, so the headers() rule matches the files we actually saw. */
+function extensionsOf(paths: string[]): string[] {
+  const exts = new Set<string>();
+  for (const p of paths) {
+    const m = p.split("?")[0].match(/\.([a-z0-9]{1,8})$/i);
+    if (m) exts.add(m[1].toLowerCase());
+  }
+  return exts.size ? [...exts] : DEFAULT_ASSET_EXTS;
+}
+
+/**
+ * Fix for static files that revalidate on every view, matched to the kind
+ * of URL flagged (issue #67). Image-optimizer responses (/_next/image) take
+ * their cache time from images.minimumCacheTTL, not from headers(); other
+ * files get a headers() rule for the extensions actually flagged.
+ */
+export function assetCacheFix(paths: string[]): { fix: string; fixLink: string } {
+  const optimized = paths.filter(isImageOptimizerPath);
+  const files = paths.filter((p) => !isImageOptimizerPath(p));
+  const imageFix =
+    "The /_next/image responses get their cache time from Next.js image optimization, not from headers(): set `images: { minimumCacheTTL: 2678400 }` (31 days) in next.config.ts, or give the source images a long Cache-Control, which the optimizer reuses when it is longer.";
+  const headersFix =
+    `Give static files a long cache in next.config.ts: \`async headers() { return [{ source: '/:all*(${extensionsOf(files).join("|")})', headers: [{ key: 'Cache-Control', value: 'public, max-age=86400, stale-while-revalidate=604800' }] }] }\`. ` +
+    "Use `max-age=31536000, immutable` only for files whose name changes when their content does.";
+  if (optimized.length && !files.length) {
+    return { fix: imageFix, fixLink: "https://nextjs.org/docs/app/api-reference/components/image#minimumcachettl" };
+  }
+  if (optimized.length) {
+    return { fix: `${headersFix} ${imageFix}`, fixLink: "https://nextjs.org/docs/app/api-reference/config/next-config-js/headers" };
+  }
+  return { fix: headersFix, fixLink: "https://nextjs.org/docs/app/api-reference/config/next-config-js/headers" };
+}
 
 function amount(resource: Resource, n: number): string {
   const unit = RESOURCES[resource].unit;
@@ -84,6 +120,22 @@ function usd(n: number): string {
 
 function pct(share: number): string {
   return `${Math.round(share * 100)}%`;
+}
+
+/** amount() without a long unit word ("1 million", "100 GB"), for the second number in a pair. */
+function bare(resource: Resource, n: number): string {
+  const unit = RESOURCES[resource].unit;
+  return unit === "GB" || unit === "hours" ? amount(resource, n) : roughly(n);
+}
+
+/**
+ * "1.2 million requests, 120% of the 1 million included a month". Names the
+ * unit once and always shows the share, so rounding can't turn an overage
+ * into "1 million requests of 1 million requests" (issue #66).
+ */
+function usedOf(resource: Resource, usage: number, included: number): string {
+  const share = included > 0 ? `${pct(usage / included)} of the ` : "";
+  return `${amount(resource, usage)}, ${share}${bare(resource, included)} included a month`;
 }
 
 function f(severity: Finding["severity"], title: string, location: string, fix: string, fixLink?: string): Finding {
@@ -137,7 +189,7 @@ function hobbyLimitFindings(
         sure || !onVercel
           ? `At ${visitors} launch visitors, the site would pass Vercel Hobby's ${first.label} limit`
           : `If the site is on Vercel Hobby, ${visitors} launch visitors would pass its ${first.label} limit`,
-        `${amount(first.resource, first.usage)} of ${amount(first.resource, first.included ?? 0)} a month for ${size}; ` +
+        `${usedOf(first.resource, first.usage, first.included ?? 0)} for ${size}; ` +
           `the limit runs out at about ${roughly(first.capacityVisitors ?? 0)} visitors` +
           (also.length ? `. Also over: ${also.join(", ")}` : ""),
         `${LIMIT_FIX[first.resource]} Hobby can't buy more, so Vercel would limit the site for the rest of the month; ${proCostLine(pro)}.${pickPlan}`,
@@ -152,7 +204,7 @@ function hobbyLimitFindings(
         sure || !onVercel
           ? `At ${visitors} launch visitors, the site would use over half of Vercel Hobby's ${half.map((r) => r.label).join(" and ")}`
           : `If the site is on Vercel Hobby, ${visitors} launch visitors would use over half of its ${half.map((r) => r.label).join(" and ")}`,
-        half.map((r) => `${r.label}: ${pct(r.share ?? 0)} (${amount(r.resource, r.usage)} of ${amount(r.resource, r.included ?? 0)})`).join("; "),
+        half.map((r) => `${r.label}: ${usedOf(r.resource, r.usage, r.included ?? 0)}`).join("; "),
         LIMIT_FIX[half[0].resource] + pickPlan,
         PRICING_LINK,
       ),
@@ -269,13 +321,14 @@ export function forecastFindings(
 
   if (inputs.revalidatingAssetCount > 0) {
     const n = inputs.revalidatingAssetCount;
+    const { fix, fixLink } = assetCacheFix(inputs.revalidatingAssets);
     out.push(
       f(
         n >= 3 ? "warning" : "info",
         `${n} static file${n > 1 ? "s are" : " is"} re-checked with the CDN on every page view`,
         inputs.revalidatingAssets.slice(0, 5).join(", "),
-        ASSET_HEADERS_FIX,
-        "https://nextjs.org/docs/app/api-reference/config/next-config-js/headers",
+        fix,
+        fixLink,
       ),
     );
   }
