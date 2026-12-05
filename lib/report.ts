@@ -144,7 +144,14 @@ export const REPORT_CSS = `
 .pl-step{display:grid;grid-template-columns:auto 1fr auto;gap:14px;align-items:start;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px 16px}
 .pl-gain{color:#0b0f14;font-weight:800;border-radius:8px;padding:4px 10px;font-size:14px}
 .pl-after{color:var(--muted);font-size:13px;white-space:nowrap;padding-top:4px}
-@media print{.pl-actions,#monitor-slot{display:none}.pl *{animation:none!important}}
+.pl-share{display:grid;gap:12px}
+.pl-share-row{display:flex;gap:10px;align-items:center;flex-wrap:wrap;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:12px 14px}
+.pl-share code,.pl-share pre{flex:1 1 260px;min-width:0;font-family:ui-monospace,monospace;font-size:12px;color:#c3cfdc;background:#0d1520;border-radius:8px;padding:8px 10px;margin:0;word-break:break-all;white-space:pre-wrap}
+.pl-share pre{max-height:320px;overflow:auto;flex-basis:100%}
+.pl-share summary{cursor:pointer;color:#7cb7ff;font-size:14px}
+.pl-share details[open] summary{margin-bottom:10px}
+.pl-share .pl-btn{padding:8px 14px;font-size:14px;border:0;cursor:pointer;font-family:inherit}
+@media print{.pl-actions,#monitor-slot,.pl-share-wrap{display:none}.pl *{animation:none!important}}
 .pl-btn{display:inline-block;padding:12px 24px;border-radius:12px;font-weight:700;text-decoration:none;background:#e8edf2;color:#0b0f14!important}
 .pl-cta{margin-top:40px;background:linear-gradient(160deg,#142033,#0d141d);border:1px solid var(--line);border-radius:20px;padding:26px;text-align:center}
 .pl-meta{margin-top:32px;font-size:12px;color:#5f7186;text-align:center}
@@ -297,6 +304,84 @@ function devices(result: ScanResult, baseUrl: string, inline?: Record<string, st
   <div class="pl-devices rise">${figs}</div>`;
 }
 
+const CHECKLIST_SECTIONS: Array<[Finding["severity"], string]> = [
+  ["blocker", "Blockers: fix before launch"],
+  ["warning", "Warnings: worth fixing soon"],
+  ["info", "Nice to have"],
+];
+
+/**
+ * Plain Markdown checklist of the findings, to hand to a developer
+ * (issue #65). No styling, no scores per item: what, where, how to fix.
+ */
+export function renderChecklist(result: ScanResult, reportUrl: string): string {
+  const host = (() => {
+    try {
+      return new URL(result.url).host;
+    } catch {
+      return result.url;
+    }
+  })();
+  const date = (result.finishedAt ?? result.startedAt).slice(0, 10);
+  const lines = [
+    `# Pre-launch checklist: ${host}`,
+    "",
+    `Grade ${result.grade} (${result.score}/100) from a PreLaunch Check scan of ${result.url} on ${date}.`,
+    `Full report: ${reportUrl}`,
+  ];
+  if (!result.findings.length) {
+    lines.push("", "No issues found in the checks that ran.");
+  }
+  for (const [sev, heading] of CHECKLIST_SECTIONS) {
+    const list = result.findings.filter((f) => f.severity === sev);
+    if (!list.length) continue;
+    lines.push("", `## ${heading}`, "");
+    for (const f of list) {
+      lines.push(`- [ ] **${f.title}**`);
+      if (f.location) lines.push(`  - Where: ${f.location}`);
+      lines.push(`  - Fix: ${f.fix}${f.fixLink ? ` (${f.fixLink})` : ""}`);
+    }
+  }
+  return lines.join("\n") + "\n";
+}
+
+/**
+ * Share block for the live report page (issue #65): link, badge, checklist.
+ * When baseUrl is empty the client fills in "{origin}" (see ReportShell).
+ */
+function shareSection(result: ScanResult, baseUrl: string): string {
+  const origin = baseUrl || "{origin}";
+  const id = encodeURIComponent(result.id);
+  const reportUrl = `${origin}/r/${id}`;
+  const badgeUrl = `${origin}/api/badge/${id}.svg`;
+  const badgeMd = `[![PreLaunch Check grade ${result.grade}](${badgeUrl})](${reportUrl})`;
+  return `
+  <div class="pl-share-wrap">
+  <h2>Share this report</h2>
+  <p class="sub">Send the link, put the grade badge in your README, or hand your developer a plain checklist.</p>
+  <div class="pl-share">
+    <div class="pl-share-row">
+      <button type="button" class="pl-btn" data-share>Share</button>
+      <code id="pl-share-link" data-origin>${esc(reportUrl)}</code>
+      <button type="button" class="pl-btn pl-btn2" data-copy-target="pl-share-link" data-copied="Link copied">Copy link</button>
+    </div>
+    <div class="pl-share-row">
+      <img src="${esc(baseUrl)}/api/badge/${id}.svg" alt="PreLaunch Check grade ${esc(result.grade)} badge" height="20">
+      <code id="pl-share-badge" data-origin>${esc(badgeMd)}</code>
+      <button type="button" class="pl-btn pl-btn2" data-copy-target="pl-share-badge" data-copied="Badge copied">Copy badge Markdown</button>
+    </div>
+    <div class="pl-share-row"><details style="flex:1">
+      <summary>Plain checklist for your developer</summary>
+      <pre id="pl-share-checklist" data-origin>${esc(renderChecklist(result, reportUrl))}</pre>
+      <div style="display:flex;gap:10px;margin-top:10px;flex-wrap:wrap">
+        <button type="button" class="pl-btn pl-btn2" data-copy-target="pl-share-checklist" data-copied="Checklist copied">Copy checklist</button>
+        <a class="pl-btn pl-btn2" href="${esc(baseUrl)}/api/report/${id}?format=md" download>⬇ Download (.md)</a>
+      </div>
+    </details></div>
+  </div>
+  </div>`;
+}
+
 export function renderReportBody(
   result: ScanResult,
   opts: { baseUrl: string; monitorSlot?: boolean; inlineShots?: Record<string, string>; downloads?: boolean },
@@ -409,6 +494,7 @@ export function renderReportBody(
       ? `<a class="pl-btn pl-btn2" href="${esc(opts.baseUrl)}/api/report/${esc(result.id)}" download>⬇ Download report (HTML)</a><a class="pl-btn pl-btn2" href="${esc(opts.baseUrl)}/api/report/${esc(result.id)}?format=json" download>⬇ JSON</a>`
       : ""
   }</div>
+  ${opts.downloads ? shareSection(result, opts.baseUrl) : ""}
   ${cta}
 
   <div class="pl-meta">

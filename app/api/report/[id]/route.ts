@@ -1,9 +1,12 @@
 import { NextResponse } from "next/server";
 import { getShot } from "@/lib/store";
 import { getScanChecked as getScan } from "@/lib/scanstatus";
-import { renderReport } from "@/lib/report";
+import { renderChecklist, renderReport } from "@/lib/report";
 
-/** GET /api/report/{id}[?format=json] — downloadable report; HTML embeds screenshots so it works offline. */
+/**
+ * GET /api/report/{id}[?format=json|md] — downloadable report. HTML embeds
+ * screenshots so it works offline; md is a plain checklist for a developer.
+ */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const result = await getScan(id).catch(() => null);
@@ -13,7 +16,18 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
   const stamp = (result.finishedAt ?? result.startedAt).slice(0, 10);
   const base = `prelaunch-${host}-${stamp}`;
 
-  if (new URL(req.url).searchParams.get("format") === "json") {
+  const format = new URL(req.url).searchParams.get("format");
+  if (format === "md") {
+    const origin = process.env.NEXT_PUBLIC_BASE_URL || new URL(req.url).origin;
+    return new NextResponse(renderChecklist(result, `${origin}/r/${encodeURIComponent(id)}`), {
+      headers: {
+        "Content-Type": "text/markdown; charset=utf-8",
+        "Content-Disposition": `attachment; filename="${base}-checklist.md"`,
+      },
+    });
+  }
+
+  if (format === "json") {
     return new NextResponse(JSON.stringify(result, null, 2), {
       headers: {
         "Content-Type": "application/json",

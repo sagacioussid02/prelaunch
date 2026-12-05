@@ -13,6 +13,49 @@ const StaticHtml = memo(function StaticHtml({ html }: { html: string }) {
 export default function ReportShell({ html, url }: { html: string; url: string }) {
   const [slot, setSlot] = useState<HTMLElement | null>(null);
 
+  // Share block (issue #65): fill in this site's address where the server
+  // didn't know it, then wire Share and the copy buttons.
+  useEffect(() => {
+    document.querySelectorAll<HTMLElement>("[data-origin]").forEach((el) => {
+      if (el.textContent?.includes("{origin}")) el.textContent = el.textContent.replaceAll("{origin}", location.origin);
+    });
+    const flash = (btn: HTMLElement, text: string) => {
+      const before = btn.dataset.label ?? btn.textContent ?? "";
+      btn.dataset.label = before;
+      btn.textContent = text;
+      window.setTimeout(() => {
+        btn.textContent = before;
+      }, 2000);
+    };
+    const copy = async (text: string) => {
+      try {
+        await navigator.clipboard.writeText(text);
+        return true;
+      } catch {
+        return false;
+      }
+    };
+    const reportLink = () => document.getElementById("pl-share-link")?.textContent?.trim() || location.href;
+    const onClick = async (e: MouseEvent) => {
+      const btn = (e.target as HTMLElement | null)?.closest<HTMLElement>("[data-share], [data-copy-target]");
+      if (!btn) return;
+      if (btn.hasAttribute("data-share")) {
+        const url = reportLink();
+        if (navigator.share) {
+          await navigator.share({ title: document.title, url }).catch(() => {});
+          return;
+        }
+        flash(btn, (await copy(url)) ? "Link copied" : "Copy failed");
+        return;
+      }
+      const target = document.getElementById(btn.dataset.copyTarget ?? "");
+      if (!target) return;
+      flash(btn, (await copy(target.textContent ?? "")) ? (btn.dataset.copied ?? "Copied") : "Copy failed");
+    };
+    document.addEventListener("click", onClick);
+    return () => document.removeEventListener("click", onClick);
+  }, [html]);
+
   useEffect(() => {
     setSlot(document.getElementById("monitor-slot"));
     if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
