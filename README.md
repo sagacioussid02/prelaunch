@@ -230,6 +230,24 @@ Build, load-unpacked and publishing steps: [extension/README.md](extension/READM
 Store listing copy, permission justifications and the pricing proposal:
 [docs/chrome-web-store-listing.md](docs/chrome-web-store-listing.md).
 
+## Launch Pass and analytics (launch week)
+
+**Launch Pass** is the launch plan's pricing test: a one-time bundle (full
+scan, launch-day forecast, 7 days of deploy monitoring). Payment is not
+open. The button on the home page and under each report records an email
+and the price shown (`POST /api/launch-pass`, table
+`launch_pass_reservations`, or `.data/launch-pass.json` without Postgres).
+Nothing is charged and no email is sent. The price is
+`PRELAUNCH_LAUNCH_PASS_PRICE_USD` (whole dollars, default 19); set it to 39
+in Vercel and redeploy for the second half of the test. The server records
+its own price, never one from the browser.
+
+**Web Analytics:** `@vercel/analytics` is in the root layout. It collects
+nothing until Web Analytics is switched on for the project in the Vercel
+dashboard (free on Hobby). Report and monitor ids and query strings are
+stripped before a page view is sent (`lib/analytics.ts`), because the link
+is the key to a report.
+
 ## Run the tests
 
 ```bash
@@ -256,6 +274,7 @@ node scripts/test-api-check.ts   # pay-per-call API: gateway secret, 3 checks on
 node scripts/test-ci-action.ts   # GitHub Action: target/summary helpers, full runs against stub Prelaunch + GitHub APIs
 node scripts/test-apify-actor.ts # Apify Actor: input, per-scan billing + spending limit, quick/full scans, schemas (end-to-end once apify/ is built)
 node scripts/test-chrome-extension.ts # Chrome extension: release manifest, built worker (free/paid tiers, host scoping, parity with the quick check), popup in jsdom (needs `npm install` in extension/)
+node scripts/test-launch-pass.ts # Launch Pass: price env, per-price dedupe, route ignores a browser price, 429; analytics id/query redaction
 node scripts/scan-once.ts <url>  # one-off scan, writes report.html
 ```
 

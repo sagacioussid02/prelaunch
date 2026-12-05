@@ -17,7 +17,7 @@
 
 import { runScan, scanProgress } from "./scanner.ts";
 import { getScan, saveScan } from "./store.ts";
-import type { ScanMode, ScanResult } from "./checks/types.ts";
+import type { HostPlan, ScanMode, ScanResult } from "./checks/types.ts";
 
 /**
  * In-process deadline. Kept under the routes' `maxDuration` (300s) and
@@ -34,13 +34,14 @@ export async function startScanJob(
   url: string,
   mode: ScanMode,
   id: string,
-  opts: { deadlineMs?: number } = {},
+  opts: { deadlineMs?: number; hostPlan?: HostPlan } = {},
 ): Promise<{ done: Promise<ScanResult | null> }> {
   const deadlineMs = opts.deadlineMs ?? SCAN_DEADLINE_MS;
   const placeholder: ScanResult = {
     id,
     url,
     mode,
+    ...(opts.hostPlan ? { hostPlan: opts.hostPlan } : {}),
     status: "running",
     startedAt: new Date().toISOString(),
     score: 0,
@@ -76,7 +77,7 @@ export async function startScanJob(
     timer = setTimeout(() => resolve("deadline"), deadlineMs);
   });
 
-  const scan = runScan(url, mode, id, onProgress).then(
+  const scan = runScan(url, mode, id, onProgress, { hostPlan: opts.hostPlan }).then(
     (result) => ({ ok: true as const, result }),
     (err: unknown) => ({ ok: false as const, err }),
   );

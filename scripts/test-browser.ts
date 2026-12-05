@@ -221,7 +221,7 @@ async function main() {
     // Same partial result with every finding cleared: still no launch verdict.
     const clean = renderReportBody({ ...result, findings: [] }, { baseUrl: "http://localhost:3000" });
     check("C6 partial report with no blockers never says ready to launch", !clean.includes("Ready to launch"));
-    check("C7 partial report with no blockers says it's not a launch verdict", clean.includes("not a launch verdict yet"));
+    check("C7 partial report with no blockers says it's not a launch verdict", clean.includes("No launch verdict yet"));
     const { partial: _p, ...complete } = result;
     // Clearing the findings also clears their points: a clean scan scores 100.
     const full = renderReportBody({ ...complete, findings: [], score: 100, grade: "A+" }, { baseUrl: "http://localhost:3000" });

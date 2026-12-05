@@ -122,12 +122,12 @@ export default function MonitorCta({ url }: { url: string }) {
       <p className="muted">
         We re-audit the site after each production deploy and alert you to new blockers. Free includes 1 monitor.
       </p>
-      <label>Site to monitor</label>
-      <input type="url" name="url" defaultValue={url} required />
-      <label>Alert webhook (optional: Slack or Discord incoming-webhook URL)</label>
-      <input type="url" name="alertWebhook" placeholder="https://hooks.slack.com/services/…" />
-      <label>Email for regression alerts (optional; it also identifies your plan)</label>
-      <input type="email" name="email" placeholder="you@example.com" />
+      <label htmlFor="monitor-url">Site to monitor</label>
+      <input id="monitor-url" type="url" name="url" defaultValue={url} required />
+      <label htmlFor="monitor-webhook">Alert webhook (optional: Slack or Discord incoming-webhook URL)</label>
+      <input id="monitor-webhook" type="url" name="alertWebhook" placeholder="https://hooks.slack.com/services/…" />
+      <label htmlFor="monitor-email">Email for regression alerts (optional; it also identifies your plan)</label>
+      <input id="monitor-email" type="email" name="email" placeholder="you@example.com" />
       <button className="btn" type="submit" disabled={busy}>
         {busy ? "Enabling…" : "Enable monitoring"}
       </button>

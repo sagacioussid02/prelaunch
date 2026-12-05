@@ -6,15 +6,15 @@
  */
 
 import type { CheckOutcome, CheckProgress, Finding, ScanResult } from "./checks/types.ts";
-import { checkOutcome } from "./checks/types.ts";
+import { checkOutcome, isOwnerOnlySkip } from "./checks/types.ts";
 import { metaFor } from "./checks/meta.ts";
 import { APIFY_STORE_URL } from "./links.ts";
 import type { SurgeForecast } from "./surge/model.ts";
 import { roughly } from "./surge/model.ts";
 import { PLANS, RESOURCES } from "./surge/pricing.ts";
+import { launchVerdict } from "./verdict.ts";
 
-/** Lowest score (grade C) that can be called ready to launch when nothing blocks it. */
-export const LAUNCH_READY_SCORE = 70;
+export { LAUNCH_READY_SCORE } from "./verdict.ts";
 
 const GRADE_COLORS: Record<string, string> = {
   "A+": "#22c55e",
@@ -89,6 +89,10 @@ export const REPORT_CSS = `
 .pl-verdict.ok{background:#0f2a1a;color:#86efac;border:1px solid #14532d}
 .pl-verdict.bad{background:#2d1414;color:#fca5a5;border:1px solid #7f1d1d}
 .pl-verdict.warn{background:#2a2410;color:#fcd34d;border:1px solid #713f12}
+.pl-verdict small{display:block;margin-top:4px;font-weight:400;font-size:13px;line-height:1.45;opacity:.9}
+.pl-skipped{position:relative;margin:12px auto 0;max-width:520px;border-radius:12px;padding:10px 16px;
+  font-size:13px;line-height:1.5;text-align:left;background:#121c29;color:#cbd5e1;border:1px solid #2a3a4f}
+.pl-check .pl-self{background:#0d1520;border-radius:10px;padding:10px 12px;color:#c3cfdc}
 .pl-partial{position:relative;margin:12px auto 0;max-width:520px;border-radius:12px;padding:12px 16px;
   font-size:14px;line-height:1.5;text-align:left;background:#2a2110;color:#fde68a;border:1px solid #92600a}
 .pl-chips{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin-top:18px;position:relative}
@@ -201,6 +205,11 @@ function headlineFor(p: CheckProgress, result?: ScanResult): string | undefined 
   return undefined;
 }
 
+/** "A, B and C" */
+export function listNames(names: string[]): string {
+  return names.length <= 1 ? names.join("") : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
+}
+
 function checkCard(p: CheckProgress, i: number, result?: ScanResult): string {
   const meta = metaFor(p.id);
   const outcome = checkOutcome(p) ?? "pending";
@@ -213,25 +222,32 @@ function checkCard(p: CheckProgress, i: number, result?: ScanResult): string {
     ? `<p class="pl-reason"><b>${outcome === "failed" ? "Why it failed" : "Why it didn't run"}:</b> ${esc(p.reason)}</p>`
     : "";
   const headline = headlineFor(p, result);
+  // Issue #63: a check skipped because it needs a site-owner scan says how to check it by hand.
+  const self = isOwnerOnlySkip(p) && meta.selfCheck
+    ? `<p class="pl-self"><b>Check it yourself:</b> ${esc(meta.selfCheck.steps)}${
+        meta.selfCheck.link ? ` <a href="${esc(meta.selfCheck.link)}" target="_blank" rel="noopener">How →</a>` : ""
+      }</p>`
+    : "";
   return `
   <div class="pl-check pl-tilt rise pl-${outcome}" style="--i:${i}">
     <div class="pl-check-head"><span class="pl-ico" style="background:${color}">${icon}</span>
       <span>${esc(p.name)}</span><span class="count" style="margin-left:auto">${label}</span></div>
-    ${headline ? `<p class="pl-headline">${esc(headline)}</p>` : ""}<p>${esc(meta.looksFor)}</p>${reason}
+    ${headline ? `<p class="pl-headline">${esc(headline)}</p>` : ""}<p>${esc(meta.looksFor)}</p>${reason}${self}
     <details><summary>Why it matters</summary><p>${esc(meta.why)}</p></details>
   </div>`;
 }
 
-/** "12 passed · 3 found issues · 1 failed · 5 didn't run" for the check list. */
+/** "12 passed · 3 found issues · 1 failed · 1 didn't run · 4 owner-only, skipped" for the check list. */
 export function outcomeSummary(progress: CheckProgress[]): string {
   const count = (o: CheckOutcome | "pending") =>
-    progress.filter((p) => (checkOutcome(p) ?? "pending") === o).length;
+    progress.filter((p) => (checkOutcome(p) ?? "pending") === o && !isOwnerOnlySkip(p)).length;
   const parts = [
     [count("passed"), "passed"],
     [count("issues"), "found issues"],
     [count("failed"), "failed"],
     [count("not_run"), "didn't run"],
     [count("pending"), "pending"],
+    [progress.filter(isOwnerOnlySkip).length, "owner-only, skipped"],
   ] as const;
   return parts.filter(([n]) => n > 0).map(([n, l]) => `${n} ${l}`).join(" · ");
 }
@@ -409,6 +425,11 @@ export function renderReportBody(
     const o = checkOutcome(p);
     return o === "passed" || o === "issues";
   }).length;
+  // Issue #63: owner-only checks never run in a public scan, so they aren't
+  // counted as checks that should have run ("13 of 17 ran" read like a
+  // failure); they get their own note instead.
+  const ownerSkipped = progress.filter(isOwnerOnlySkip);
+  const expected = progress.length - ownerSkipped.length;
   let lastCat = "";
   const checks = progress
     .map((p, i) => {
@@ -418,18 +439,18 @@ export function renderReportBody(
     })
     .join("");
 
-  // A partial scan never earns "Ready to launch": with the browser down, the
-  // live simulations (where load, layout and journey blockers come from) never ran.
-  // Nor does a D or F: "ready" next to a failing grade contradicts itself, even
-  // when the points come only from warnings.
-  const verdict =
-    blockers.length > 0
-      ? `<div class="pl-verdict bad">${blockers.length} blocker${blockers.length > 1 ? "s" : ""} to fix before launch.</div>`
-      : result.partial
-        ? `<div class="pl-verdict warn">No blockers in the HTTP checks, but the browser checks didn't run — not a launch verdict yet.</div>`
-        : result.score < LAUNCH_READY_SCORE
-          ? `<div class="pl-verdict warn">No blockers, but the warnings add up to a grade ${esc(result.grade)}. Work through the fixes below before launch.</div>`
-          : `<div class="pl-verdict ok">Ready to launch 🚀 — no blockers found.</div>`;
+  // Issue #62: one plain-language answer to "can I launch?" (lib/verdict.ts).
+  // Blockers decide it; a partial scan gets no verdict; warnings are polish
+  // unless they drag the grade down to an F.
+  const v = launchVerdict({
+    blockers: blockers.length,
+    warnings: by("warning").length,
+    info: by("info").length,
+    score: result.score,
+    grade: result.grade,
+    partial: result.partial,
+  });
+  const verdict = `<div class="pl-verdict ${v.tone}">${esc(v.headline)}${v.detail ? `<small>${esc(v.detail)}</small>` : ""}</div>`;
 
   // Issue #5: a scan whose browser never started must say so at the top,
   // not bury it in an info finding — the grade below is partial.
@@ -458,11 +479,15 @@ export function renderReportBody(
     <div class="pl-target">${esc(result.url)}</div>
     ${verdict}
     ${partialBanner}
+    ${ownerSkipped.length
+      ? `<div class="pl-skipped"><b>Not covered by this public scan:</b> ${esc(listNames(ownerSkipped.map((p) => p.name)))}. ` +
+        `These ${ownerSkipped.length} checks run only for site owners. <a href="#owner-only">How to check them yourself →</a></div>`
+      : ""}
     <div class="pl-chips">
       <div class="pl-chip"><b style="color:${SEVERITY_COLOR.blocker}">${blockers.length}</b>blockers</div>
       <div class="pl-chip"><b style="color:${SEVERITY_COLOR.warning}">${by("warning").length}</b>warnings</div>
       <div class="pl-chip"><b style="color:${SEVERITY_COLOR.info}">${by("info").length}</b>info</div>
-      <div class="pl-chip"><b>${ran}</b>of ${progress.length} checks ran</div>
+      <div class="pl-chip"><b>${ran}</b>of ${expected} checks ran</div>
     </div>
   </div></div>
 
@@ -473,12 +498,12 @@ export function renderReportBody(
     <div class="rise"><b>Score</b>Starts at 100. Every finding subtracts points based on how serious it is.</div>
     <div class="rise" style="--i:1"><b>Grade</b>A+ is 95 and up, A 90, B 80, C 70, D 60. Below that is an F.</div>
     <div class="rise" style="--i:2"><b>Blockers</b>Security or breakage issues. Don&rsquo;t launch with these open.</div>
-    <div class="rise" style="--i:3"><b>Warnings &amp; info</b>Quality, performance and polish. Fix as time allows.</div>
+    <div class="rise" style="--i:3"><b>Warnings &amp; info</b>Quality, performance and polish. None stops a launch on its own; fix warnings first.</div>
   </div>
 
   ${devices(result, opts.baseUrl, opts.inlineShots)}
 
-  ${progress.length ? `<h2>What we checked</h2>
+  ${progress.length ? `<h2 id="owner-only">What we checked</h2>
   <p class="sub">${esc(outcomeSummary(progress))}. Each card says what it looks for, how it went and why that matters; a check that failed or didn&rsquo;t run says why.</p>
   <div class="pl-checks">${checks}</div>` : ""}
 

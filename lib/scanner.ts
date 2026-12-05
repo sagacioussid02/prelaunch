@@ -4,12 +4,13 @@
  * Grading (from the MVP spec): 100-point scale, start at 100 and subtract
  * per finding — blocker −15, warning −5, info −1, floored at 0.
  * Bands: A+ 95+, A 90+, B 80+, C 70+, D 60+, F below.
- * A complete report with zero blockers and a C or better earns the
- * "Ready to launch" banner; a partial one (browser checks unavailable), or a
- * D or F, never does.
+ * The report's launch verdict (lib/verdict.ts, issue #62): a complete scan
+ * with zero blockers and a D or better is ready to launch, with its
+ * warnings called polish; a partial one (browser checks unavailable), or an
+ * F, never is.
  */
 
-import type { Check, CheckOutcome, CheckProgress, Finding, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
+import type { Check, CheckOutcome, CheckProgress, Finding, HostPlan, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
 import { CheckNotRun } from "./checks/types.ts";
 import { registry } from "./checks/index.ts";
 import { closeSession, getBrowserAvailability } from "./checks/browser.ts";
@@ -99,6 +100,11 @@ export async function runOne(check: Check, ctx: ScanContext): Promise<RunOutcome
   }
 }
 
+/** Checks that never run in `mode` (for passive: the owner-only ones). */
+export function skippedChecks(mode: ScanMode): Check[] {
+  return registry.filter((c) => !c.modes.includes(mode));
+}
+
 export function initialProgress(mode: ScanMode): CheckProgress[] {
   return registry
     .filter((c) => c.modes.includes(mode))
@@ -111,9 +117,14 @@ export function initialProgress(mode: ScanMode): CheckProgress[] {
     }));
 }
 
-/** Reason shown for checks that only run in site-owner ("full") scans. */
+/**
+ * Reason shown for checks that only run in site-owner ("full") scans.
+ * Issue #63: it used to point at a deploy hook, but monitors run public
+ * scans too, so it now says what was skipped and why, and each card
+ * carries steps to check it by hand (CHECK_META[id].selfCheck).
+ */
 export const OWNER_ONLY_REASON =
-  "Runs only in a site-owner scan (set up through a deploy hook), because it probes the site more deeply.";
+  "Skipped in a public scan: it probes the site more deeply, so it runs only in a site-owner scan. You can check it yourself with the steps below.";
 
 /**
  * Progress list for a scan: every check that runs in `mode`, then the
@@ -131,6 +142,7 @@ export function scanProgress(mode: ScanMode): CheckProgress[] {
       status: "done" as const,
       outcome: "not_run" as const,
       reason: OWNER_ONLY_REASON,
+      ownerOnly: true,
       findingCount: 0,
     }));
   return [...initialProgress(mode), ...skipped];
@@ -141,6 +153,7 @@ export async function runScan(
   mode: ScanMode,
   id: string,
   onProgress?: (progress: CheckProgress[]) => void,
+  opts: { hostPlan?: HostPlan } = {},
 ): Promise<ScanResult> {
   const target = normalizeUrl(rawUrl);
   // Fail fast on SSRF targets (loopback/metadata/private). Every individual
@@ -148,7 +161,14 @@ export async function runScan(
   await assertSafeHostname(new URL(target).hostname);
   const startedAt = new Date().toISOString();
   const startedMs = Date.now();
-  const ctx: ScanContext = { target, mode, cache: new Map(), scanId: id, screenshots: [] };
+  const ctx: ScanContext = {
+    target,
+    mode,
+    ...(opts.hostPlan ? { hostPlan: opts.hostPlan } : {}),
+    cache: new Map(),
+    scanId: id,
+    screenshots: [],
+  };
 
   const eligible = registry.filter((c) => c.modes.includes(mode));
   const progress = scanProgress(mode);
@@ -202,6 +222,7 @@ export async function runScan(
     id,
     url: target,
     mode,
+    ...(opts.hostPlan ? { hostPlan: opts.hostPlan } : {}),
     status: "done",
     startedAt,
     finishedAt: new Date().toISOString(),

@@ -9,6 +9,8 @@ a{color:#7cb7ff}
 .hero-sub{color:var(--muted);font-size:18px;text-align:center;margin:0 0 32px;line-height:1.5}
 .scan-form{display:flex;gap:8px;flex-wrap:wrap}
 .scan-form input{flex:1;min-width:220px;padding:15px 16px;font-size:16px;border-radius:12px;border:1px solid var(--line);background:#0d1520;color:var(--text);outline:none}
+.plan-pick{margin:10px 2px 0}
+.plan-pick select{background:#0d1520;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:4px 8px;font-size:13px}
 .scan-form input:focus{border-color:#3b82f6;box-shadow:0 0 0 3px rgba(59,130,246,.25)}
 .btn{padding:15px 26px;font-size:16px;font-weight:700;border-radius:12px;border:none;background:#e8edf2;color:#0b0f14;cursor:pointer;transition:transform .15s,box-shadow .15s}
 .btn:hover{transform:translateY(-2px);box-shadow:0 10px 24px -10px rgba(124,183,255,.6)}

@@ -22,6 +22,7 @@
  */
 
 import type { ResponseRecord } from "../checks/browser.ts";
+import type { HostPlan } from "../checks/types.ts";
 import type { HostKind, RouteProbe, SurgeMeasurement } from "./measure.ts";
 import { assetCachePolicy } from "./measure.ts";
 import type { PlanPricing, Resource } from "./pricing.ts";
@@ -361,6 +362,8 @@ export interface SurgeForecast {
   graded: Projection;
   /** The same launch on Pro, for the cost line */
   pro: Projection;
+  /** Vercel plan the person chose, which set how the forecast was graded; absent = not sure */
+  plan?: HostPlan;
   pricingAsOf: string;
   measuredAt: string;
   /** GETs the measurement made against the site */
