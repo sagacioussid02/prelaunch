@@ -73,7 +73,7 @@ export const CHECK_META: Record<string, CheckMeta> = {
     why: "Catches pages that crash or forms that accept anything, the way real users will find them.",
   },
   "surge-forecast": {
-    looksFor: "Fetches your home page and up to five linked pages twice, a few seconds apart, to see which come from the CDN cache, weighs a real page view, and projects launch traffic against Vercel's plan limits.",
+    looksFor: "Fetches your home page and up to five linked pages twice, a few seconds apart, to see which come from the CDN cache, weighs a real page view, and projects launch traffic against your Vercel plan: Hobby's limits, or Pro's extra cost.",
     why: "A launch spike can use up a free plan's monthly limits in a day, or turn uncached pages into a surprise bill.",
   },
 };

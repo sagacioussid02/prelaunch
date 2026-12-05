@@ -9,7 +9,7 @@
  * D or F, never does.
  */
 
-import type { Check, CheckOutcome, CheckProgress, Finding, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
+import type { Check, CheckOutcome, CheckProgress, Finding, HostPlan, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
 import { CheckNotRun } from "./checks/types.ts";
 import { registry } from "./checks/index.ts";
 import { closeSession, getBrowserAvailability } from "./checks/browser.ts";
@@ -141,6 +141,7 @@ export async function runScan(
   mode: ScanMode,
   id: string,
   onProgress?: (progress: CheckProgress[]) => void,
+  opts: { hostPlan?: HostPlan } = {},
 ): Promise<ScanResult> {
   const target = normalizeUrl(rawUrl);
   // Fail fast on SSRF targets (loopback/metadata/private). Every individual
@@ -148,7 +149,14 @@ export async function runScan(
   await assertSafeHostname(new URL(target).hostname);
   const startedAt = new Date().toISOString();
   const startedMs = Date.now();
-  const ctx: ScanContext = { target, mode, cache: new Map(), scanId: id, screenshots: [] };
+  const ctx: ScanContext = {
+    target,
+    mode,
+    ...(opts.hostPlan ? { hostPlan: opts.hostPlan } : {}),
+    cache: new Map(),
+    scanId: id,
+    screenshots: [],
+  };
 
   const eligible = registry.filter((c) => c.modes.includes(mode));
   const progress = scanProgress(mode);
@@ -201,6 +209,7 @@ export async function runScan(
     id,
     url: target,
     mode,
+    ...(opts.hostPlan ? { hostPlan: opts.hostPlan } : {}),
     status: "done",
     startedAt,
     finishedAt: new Date().toISOString(),
