@@ -2,7 +2,8 @@
  * Production persistence for scans, monitors, the waitlist, monitor
  * notifications and billing subscriptions (issue #3, Phase 0 steps
  * 1, 3, 4 and 6), the scan request log (issue #6, Phase 1;
- * lib/scanlog.ts) and GitHub Action keys (lib/cikeys.ts).
+ * lib/scanlog.ts), GitHub Action keys (lib/cikeys.ts) and Launch Pass
+ * reservations (lib/launchpass.ts).
  *
  * Ported from the local prototype's lib/db.ts. When DATABASE_URL is set
  * (Neon Postgres at deploy), Postgres is the authoritative store for scans
@@ -71,6 +72,14 @@ async function ensureSchema(): Promise<void> {
           source TEXT NOT NULL CHECK (source IN ('landing', 'report')),
           url TEXT,
           created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE TABLE IF NOT EXISTS launch_pass_reservations (
+          email TEXT NOT NULL,
+          price_usd INTEGER NOT NULL CHECK (price_usd BETWEEN 1 AND 999),
+          source TEXT NOT NULL CHECK (source IN ('landing', 'report')),
+          url TEXT,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          PRIMARY KEY (email, price_usd)
         );
         CREATE TABLE IF NOT EXISTS notifications (
           id TEXT PRIMARY KEY,

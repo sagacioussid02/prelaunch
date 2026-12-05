@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { siteUrl } from "@/lib/siteurl";
 import "./globals.css";
+import SiteAnalytics from "./components/SiteAnalytics";
 
 const TITLE = "PreLaunch Check — one-click pre-launch audit";
 const DESCRIPTION =
@@ -36,6 +37,7 @@ export default function RootLayout({ children }: { children: ReactNode }) {
         }}
       >
         {children}
+        <SiteAnalytics />
       </body>
     </html>
   );

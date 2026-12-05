@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { getScanChecked as getScan } from "@/lib/scanstatus";
 import { renderReportBody } from "@/lib/report";
+import { launchPassPriceUsd } from "@/lib/launchpass";
 import ReportShell from "../../components/ReportShell";
 import ScanProgress from "../../components/ScanProgress";
 
@@ -21,7 +22,13 @@ export default async function ReportPage({ params }: { params: Promise<{ id: str
   }
 
   const baseUrl = process.env.NEXT_PUBLIC_BASE_URL ?? "";
-  return <ReportShell html={renderReportBody(result, { baseUrl, monitorSlot: true, downloads: true })} url={result.url} />;
+  return (
+    <ReportShell
+      html={renderReportBody(result, { baseUrl, monitorSlot: true, downloads: true })}
+      url={result.url}
+      launchPassPriceUsd={launchPassPriceUsd()}
+    />
+  );
 }
 
 export const dynamic = "force-dynamic";
