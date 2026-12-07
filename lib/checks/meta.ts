@@ -65,6 +65,14 @@ export const CHECK_META: Record<string, CheckMeta> = {
     looksFor: "Looks for title, meta description, Open Graph tags, robots.txt, sitemap.xml and favicon.",
     why: "Without them your launch link previews badly and search engines index you poorly.",
   },
+  "agent-access": {
+    looksFor: "Checks that AI agents can read your home page: no bot challenge, real text without JavaScript, and robots.txt that lets ChatGPT-User, Claude-User, Perplexity-User and AI search crawlers in.",
+    why: "When someone asks an AI assistant about your product, the assistant reads your site for them. If it's turned away, it answers from somewhere else.",
+  },
+  "agent-discovery": {
+    looksFor: "Looks for llms.txt, llms-full.txt, a Markdown version of your pages, structured data, and an MCP server card if you mention MCP.",
+    why: "These tell AI agents where your content is and let them read it cheaply, so answers about you are accurate and link back.",
+  },
   "custom-404": {
     looksFor: "Requests a page that cannot exist and checks that you return a real, branded 404.",
     why: "Soft-404s hurt SEO and a default error page looks unfinished.",
