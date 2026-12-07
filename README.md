@@ -13,6 +13,7 @@ lib/checks/secrets.ts  client-bundle-secrets (FULL), exposed-env, sourcemap-leak
 lib/checks/auth.ts     supabase-anon-exposed, unprotected-api, preview-protection (FULL)
 lib/checks/headers.ts  security headers + HTTPS enforcement (passive-safe)
 lib/checks/seo.ts      title/meta/OG/robots/sitemap/favicon/404 (passive-safe)
+lib/checks/agents.ts   agent readiness: bot challenges, AI agents in robots.txt, llms.txt, Markdown, JSON-LD, MCP card (passive-safe)
 lib/checks/errors.ts   error-verboseness probes (passive-safe)
 lib/checks/simulations.ts  live Chromium simulations: load, mobile/tablet, a11y, perf, links, generated journeys
 lib/checks/browser.ts  shared Playwright session (SSRF-guarded, read-only journeys)

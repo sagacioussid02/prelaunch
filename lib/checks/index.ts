@@ -7,12 +7,14 @@ import { seoChecks } from "./seo.ts";
 import { errorChecks } from "./errors.ts";
 import { simulationChecks } from "./simulations.ts";
 import { surgeChecks } from "./surge.ts";
+import { agentChecks } from "./agents.ts";
 
 export const registry: Check[] = [
   ...secretChecks,
   ...authChecks,
   ...headerChecksList,
   ...seoChecks,
+  ...agentChecks,
   ...errorChecks,
   ...simulationChecks,
   ...surgeChecks,
