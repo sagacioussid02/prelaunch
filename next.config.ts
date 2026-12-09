@@ -58,6 +58,8 @@ const nextConfig: NextConfig = {
     // match nothing; "*" matches the dynamic segment.
     "/api/monitor/*/deploy": BROWSER_FILES,
     "/api/cron/run-monitors": BROWSER_FILES,
+    // The MCP server's full_scan tool runs the same browser checks.
+    "/api/mcp": BROWSER_FILES,
   },
   // Issue #7: scan reports, monitor dashboards and API responses must never
   // be indexed — a report can describe someone else's site. The pages also

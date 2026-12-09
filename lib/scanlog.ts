@@ -34,6 +34,8 @@ export type ScanRequestOutcome =
   // Pay-per-call API (POST /api/v1/check, via RapidAPI)
   | "rate_limited_api"
   | "unreachable"
+  // MCP server (POST /api/mcp)
+  | "rate_limited_mcp"
   | "error";
 
 export interface ScanRequestLog {

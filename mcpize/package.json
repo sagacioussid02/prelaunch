@@ -1,0 +1,14 @@
+{
+  "name": "prelaunch-mcp-bridge",
+  "version": "1.0.0",
+  "description": "Prelaunch launch-readiness checks as an MCP server, for MCPize hosting. Forwards to Prelaunch's /api/mcp.",
+  "private": true,
+  "type": "module",
+  "main": "server.mjs",
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "start": "node server.mjs"
+  }
+}

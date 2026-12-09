@@ -51,7 +51,7 @@ check("workflow: reads the URL from a repo variable or secret", wf.includes("var
 const nextConfig = readFileSync(new URL("../next.config.ts", import.meta.url), "utf8");
 check("next.config: scan functions include the Chromium binary", nextConfig.includes("./node_modules/@sparticuz/chromium/bin/**"));
 check("next.config: scan functions include all of playwright-core (browsers.json etc.)", nextConfig.includes("./node_modules/playwright-core/**"));
-for (const route of ["/api/scan", "/api/monitor/*/deploy", "/api/cron/run-monitors"]) {
+for (const route of ["/api/scan", "/api/monitor/*/deploy", "/api/cron/run-monitors", "/api/mcp"]) {
   check(`next.config: tracing includes cover ${route}`, nextConfig.includes(`"${route}": BROWSER_FILES`));
 }
 check("next.config: no literal [id] glob in tracing keys (it matches nothing)", !/"\/api\/monitor\/\[id\]\/deploy":/.test(nextConfig));
