@@ -1,0 +1,21 @@
+# MCPize deployment for the Prelaunch MCP server.
+# Reference: https://mcpize.com/case/mcpize-yaml
+# Deploy from this folder: `mcpize deploy` (see README.md here).
+version: 1
+name: prelaunch
+description: Check whether a deployed site is ready to launch, from your coding agent.
+runtime: typescript
+entry: server.mjs
+build:
+  install: npm install --omit=dev
+startCommand:
+  type: http
+  command: node server.mjs
+# Publisher secret (yours, never shown to subscribers): the same value as
+# PRELAUNCH_MCP_GATEWAY_SECRET on Vercel. The bridge forwards to
+# https://prelaunch-check.vercel.app/api/mcp unless PRELAUNCH_MCP_URL is
+# also set (MCPize's free hosting plan allows one secret per server).
+secrets:
+  - name: PRELAUNCH_MCP_GATEWAY_SECRET
+    required: true
+    description: Shared secret that tells Prelaunch a call came through MCPize

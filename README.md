@@ -30,7 +30,10 @@ lib/ciauth.ts          CI scan auth: key → paid, public-repo OIDC → free, li
 action/                the GitHub Action (action.yml, index.mjs, lib.mjs)
 lib/quickcheck.ts      the 3-check quick launch check behind the pay-per-call API
 lib/rapidapi.ts        RapidAPI gateway secret check + per-plan safety limits
-docs/                  RapidAPI and Apify Store listing drafts, OpenAPI spec for POST /api/v1/check
+lib/mcpserver.ts       MCP server tools (quick_scan, full_scan, get_scan_result) behind POST /api/mcp
+lib/mcpauth.ts         MCP tiers: free per IP, Prelaunch Pro key, MCPize gateway secret; limits
+mcpize/                bridge MCPize hosts in front of /api/mcp (mcpize.yaml, listing icon)
+docs/                  RapidAPI, Apify Store and MCPize listing drafts, OpenAPI spec for POST /api/v1/check
 .actor/                Apify Actor definition, input/dataset schemas, Dockerfile, Store README
 apify/                 Apify Actor entry (pay per scan): input, billing loop, quick + full scans
 extension/             Chrome extension (Manifest V3): scans the open tab in the browser, paid full report via ExtensionPay
@@ -196,6 +199,46 @@ spec: [docs/rapidapi-openapi.yaml](docs/rapidapi-openapi.yaml)).
   (same counter as `/api/scan`), and a global API cap
   (`PRELAUNCH_API_CALLS_PER_HOUR`, default 1000) kept apart from the
   website's. Usernames are hashed in limiter keys and never logged.
+
+## MCP server (coding agents, MCPize)
+
+`POST /api/mcp` is a Model Context Protocol server (Streamable HTTP,
+stateless) so a coding agent such as Claude Code or Cursor can check a
+deploy itself (`lib/mcpserver.ts`, `app/api/mcp/route.ts`):
+
+- `quick_scan { url }`: the three quick checks above, inline, in seconds.
+- `full_scan { url, wait_seconds? }`: the full public scan the website runs
+  (browser checks included), stored with a report link. Waits up to
+  `wait_seconds` (default 45, max 240) and sends progress notifications;
+  if the scan is still running it returns a `scanId`.
+- `get_scan_result { scanId }`: reads a full scan; no scan quota used.
+
+Tiers (`lib/mcpauth.ts`; every number overridable with
+`PRELAUNCH_MCP_<TIER>_<TOOL>`, e.g. `PRELAUNCH_MCP_PRO_FULL_SCAN=50`):
+
+| Tier | How | quick_scan | full_scan |
+|------|-----|-----------|-----------|
+| free | no credentials, per IP | 10/hour | 3/day |
+| pro | `X-Prelaunch-Key: plk_…` (or `Authorization: Bearer plk_…`), the GitHub Action's keys, Pro required | 120/hour per key | 30/hour per key |
+| gateway | `X-Prelaunch-Gateway-Secret` = `PRELAUNCH_MCP_GATEWAY_SECRET` (MCPize) | 600/hour total | 60/hour total |
+
+A refused key (unknown, revoked, lapsed Pro) still connects, and every tool
+answers with the reason, because MCP clients turn a 401/403 into an OAuth
+prompt that hides it. Limits come back as tool errors the agent can relay.
+Every scan also counts against the shared per-host cap, the global caps and
+the SSRF guard, like the website and the API.
+
+```bash
+claude mcp add --transport http prelaunch https://prelaunch-check.vercel.app/api/mcp \
+  --header "X-Prelaunch-Key: plk_…"   # leave the header out for the free tier
+```
+
+For MCPize, `mcpize/` holds a small bridge MCPize hosts: its gateway sells
+the plans and checks subscribers' keys, and the bridge forwards to
+`/api/mcp` with the gateway secret. Listing copy, pricing and setup:
+[docs/mcpize-listing.md](docs/mcpize-listing.md). Tests:
+`node scripts/test-mcp.ts`; smoke test a deployment:
+`node scripts/smoke-mcp.ts <mcp-url> <site> [--key plk_…] [--full]`.
 
 ## Apify Store Actor (pay per scan)
 
