@@ -292,6 +292,16 @@ dashboard (free on Hobby). Report and monitor ids and query strings are
 stripped before a page view is sent (`lib/analytics.ts`), because the link
 is the key to a report.
 
+## The Agent 500 and the Agent Ready badge
+
+Monthly ranking of 500 SaaS sites by agent readiness, and a paid yearly badge
+for sites in it. `/agent500` is the landing page, `/agent500/<domain>` a
+verified site's live score page, `/api/agent500/badge/<domain>.svg` the
+embeddable badge. Scores come from the monthly Agent Readiness Index rescan via
+`node scripts/agent500-import.ts <scores.csv> --month YYYY-MM`; paid sites are
+listed in `data/agent500/verified.ts`. Monthly refresh, buyer verification and
+renewals: [docs/agent500.md](docs/agent500.md).
+
 ## Run the tests
 
 ```bash
@@ -319,6 +329,7 @@ node scripts/test-ci-action.ts   # GitHub Action: target/summary helpers, full r
 node scripts/test-apify-actor.ts # Apify Actor: input, per-scan billing + spending limit, quick/full scans, schemas (end-to-end once apify/ is built)
 node scripts/test-chrome-extension.ts # Chrome extension: release manifest, built worker (free/paid tiers, host scoping, parity with the quick check), popup in jsdom (needs `npm install` in extension/)
 node scripts/test-launch-pass.ts # Launch Pass: price env, per-price dedupe, route ignores a browser price, 429; analytics id/query redaction
+node scripts/test-agent500.ts   # Agent 500 badge: import maths on all 500 December sites, badge wording, paid-year dates, verification token
 node scripts/scan-once.ts <url>  # one-off scan, writes report.html
 ```
 
