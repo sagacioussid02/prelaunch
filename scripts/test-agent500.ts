@@ -15,6 +15,8 @@
  *
  * Usage: node scripts/test-agent500.ts
  */
+export {};
+
 const lib = await import("../lib/agent500.ts");
 const { parseCsv, buildMonth, indexModule, MONTHS_KEPT } = await import("./agent500-import.ts");
 const { verifyToken, bodyHasToken, yearEnd, renewedUntil } = await import("./agent500-verify.ts");
