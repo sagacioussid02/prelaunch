@@ -10,7 +10,7 @@
  * F, never is.
  */
 
-import type { Check, CheckOutcome, CheckProgress, Finding, HostPlan, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
+import type { Check, CheckOutcome, CheckProgress, Finding, HostPlan, OwnershipProof, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
 import { CheckNotRun } from "./checks/types.ts";
 import { registry } from "./checks/index.ts";
 import { closeSession, getBrowserAvailability } from "./checks/browser.ts";
@@ -153,7 +153,7 @@ export async function runScan(
   mode: ScanMode,
   id: string,
   onProgress?: (progress: CheckProgress[]) => void,
-  opts: { hostPlan?: HostPlan } = {},
+  opts: { hostPlan?: HostPlan; ownership?: OwnershipProof } = {},
 ): Promise<ScanResult> {
   const target = normalizeUrl(rawUrl);
   // Fail fast on SSRF targets (loopback/metadata/private). Every individual
@@ -165,6 +165,8 @@ export async function runScan(
     target,
     mode,
     ...(opts.hostPlan ? { hostPlan: opts.hostPlan } : {}),
+    // Ownership only counts in a full scan; a passive scan never carries it.
+    ...(opts.ownership && mode === "full" ? { ownership: opts.ownership } : {}),
     cache: new Map(),
     scanId: id,
     screenshots: [],

@@ -13,7 +13,8 @@ import {
 } from "@/lib/ratelimit";
 import { logScanRequest } from "@/lib/scanlog";
 import { normalizeUrl } from "@/lib/scanner";
-import type { ScanMode } from "@/lib/checks/types";
+import { confirmSiteOwnership } from "@/lib/monitor";
+import type { OwnershipProof, ScanMode } from "@/lib/checks/types";
 import { parseHostPlan } from "@/lib/checks/types";
 
 /**
@@ -127,13 +128,25 @@ export async function POST(req: NextRequest) {
     });
   }
 
+  // The Supabase data exposure test reads from the site's own Supabase
+  // project, so the owner token alone is not enough: it runs only when the
+  // site itself still proves ownership (a domain-verified monitor whose
+  // claim token is published at /.well-known/prelaunch-check.txt right
+  // now). Without that the rest of the full scan runs and that one check
+  // reports "didn't run".
+  let ownership: OwnershipProof | undefined;
+  if (mode === "full") {
+    const own = await confirmSiteOwnership(body.url).catch(() => null);
+    if (own?.ok) ownership = own.proof;
+  }
+
   const id = newScanId();
   // Concurrency-counted so one caller can't exhaust CPU/network with parallel scans.
   inFlight++;
   try {
     // Issue #61: the Vercel plan the person picked ("hobby" | "pro" |
     // "enterprise"); anything else means "not sure".
-    const job = await startScanJob(body.url, mode, id, { hostPlan: parseHostPlan(body.plan) });
+    const job = await startScanJob(body.url, mode, id, { hostPlan: parseHostPlan(body.plan), ownership });
     keepAlive(
       job.done.finally(() => {
         inFlight--;

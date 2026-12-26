@@ -56,6 +56,20 @@ export interface ScanContext {
    * report can show numbers, not just "Passed" (issue #64).
    */
   summaries?: Record<string, string>;
+  /**
+   * Set only when the site's ownership was proven for this scan: a
+   * domain-verified monitor for this origin whose claim token is still
+   * published at /.well-known/prelaunch-check.txt (lib/ownership.ts). The
+   * Supabase data exposure test refuses to run without it.
+   */
+  ownership?: OwnershipProof;
+}
+
+export interface OwnershipProof {
+  via: "verified-monitor";
+  monitorId: string;
+  /** When the well-known file was re-checked (ISO time) */
+  checkedAt: string;
 }
 
 export interface Screenshot {
