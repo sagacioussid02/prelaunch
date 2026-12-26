@@ -62,4 +62,14 @@ Why a file and not just the purchase: anyone can type any domain at checkout. Pu
 | Variable | Where | What |
 | --- | --- | --- |
 | `AGENT500_CHECKOUT_URL` | Vercel (production) | Gumroad product URL. Turns on the "Get the badge" button on `/agent500`. Unset: "Badge sales open soon". |
+| `AGENT500_SPONSOR_URL` | Vercel (production) | Passionfroot booking page for the monthly sponsor slot. Unset and no sponsor booked: no slot shows. |
 | `AGENT500_VERIFY_SECRET` | Your machine only | 16+ random characters (`openssl rand -hex 24`). Changing it changes every token, so pick it once. |
+
+## Sponsor slot
+
+One sponsor a month, shown on `/agent500` (under the intro) and near the bottom of every score page, and named in that month's issue. Booked through Passionfroot (`AGENT500_SPONSOR_URL`).
+
+- **Book a month:** add an entry to `data/agent500/sponsors.ts` with the name, an https link, a one-line tagline the sponsor approved, and the first and last day. PR, merge. The slot appears on the first day and goes away after the last, with no deploy.
+- **No sponsor booked:** the slot becomes a small "Sponsor The Agent 500" link to the booking page; with no booking page set, nothing shows.
+- Sponsor links use `rel="sponsored"`. The repo is public, so never put prices, contracts or contacts in `sponsors.ts`.
+- Score pages belong to paying badge customers. Don't book a sponsor that competes with a verified site.

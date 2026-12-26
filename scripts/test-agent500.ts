@@ -12,6 +12,8 @@
  * F. Verification: token is per domain and needs a real secret, file body
  *    matching, paid-year arithmetic.
  * G. Embed snippets and the preview switch.
+ * H. Sponsor slot (lib/agent500sponsor.ts): dates inclusive, https only,
+ *    booking link when open, nothing when unset, shipped list is valid.
  *
  * Usage: node scripts/test-agent500.ts
  */
@@ -140,6 +142,22 @@ check("G4 production hides unpaid sites", lib.previewAll({ VERCEL_ENV: "producti
 check("G5 Vercel previews show every site", lib.previewAll({ VERCEL_ENV: "preview", NODE_ENV: "production" }) === true);
 check("G6 local next start counts as production", lib.previewAll({ NODE_ENV: "production" }) === false && lib.previewAll({ NODE_ENV: "development" }) === true);
 check("G7 no site is verified in the shipped list yet", AGENT500.verified.length === 0);
+
+// --- H. sponsor slot ------------------------------------------------------------------------
+const sp = await import("../lib/agent500sponsor.ts");
+const { SPONSORS } = await import("../data/agent500/sponsors.ts");
+const feb = { name: "Example Tool", url: "https://example.com/?ref=agent500", tagline: "Ship docs agents can read.", from: "2027-02-01", until: "2027-02-28" };
+check("H1 sponsor shows on its first and last day", sp.activeSponsor([feb], "2027-02-01")?.name === "Example Tool" && sp.activeSponsor([feb], "2027-02-28")?.name === "Example Tool");
+check("H2 not before or after", sp.activeSponsor([feb], "2027-01-31") === null && sp.activeSponsor([feb], "2027-03-01") === null);
+check("H3 http or bad URLs and backwards dates are ignored",
+  sp.activeSponsor([{ ...feb, url: "http://example.com" }], "2027-02-10") === null &&
+  sp.activeSponsor([{ ...feb, url: "javascript:alert(1)" }], "2027-02-10") === null &&
+  sp.activeSponsor([{ ...feb, from: "2027-03-01" }], "2027-02-10") === null);
+check("H4 open slot links the booking page", JSON.stringify(sp.sponsorSlot([], "2027-02-10", { AGENT500_SPONSOR_URL: "https://www.passionfroot.me/agent500" })) === JSON.stringify({ kind: "open", bookingUrl: "https://www.passionfroot.me/agent500" }));
+check("H5 nothing shows with no sponsor and no booking page", sp.sponsorSlot([], "2027-02-10", {}).kind === "none" && sp.sponsorSlot([], "2027-02-10", { AGENT500_SPONSOR_URL: "not a url" }).kind === "none");
+const live = sp.sponsorSlot([feb], "2027-02-10", { AGENT500_SPONSOR_URL: "https://www.passionfroot.me/agent500" });
+check("H6 active sponsor wins over the open slot", live.kind === "sponsor" && live.name === "Example Tool" && live.bookingUrl !== null);
+check("H7 shipped sponsor list is valid", SPONSORS.every((s) => sp.isValidSponsor(s)));
 
 console.log(failures ? `\n${failures} FAILED` : "\nall passed");
 process.exit(failures ? 1 : 0);

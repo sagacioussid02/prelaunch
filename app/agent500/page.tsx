@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import { AGENT500 } from "@/data/agent500/index";
+import Agent500Sponsor from "../components/Agent500Sponsor";
 import { activeVerification, formatScore, GRADE_COLORS, latestMonth, latestScore, renderAgent500Badge, today } from "@/lib/agent500";
 
 /** A sample badge drawn inline, so the landing page never depends on a real site's status. */
@@ -42,6 +43,7 @@ export default function Agent500Page() {
         500 SaaS sites, rescanned on the 1st of every month for how well AI agents can read and use them: robots.txt rules
         for assistants and AI search, llms.txt, Markdown, structured data, docs and MCP.
       </p>
+      <Agent500Sponsor />
 
       <h2 className="section-title">The Agent Ready badge</h2>
       <p className="muted">
