@@ -6,6 +6,10 @@
  * - Billing: one charge per finished scan, nothing for invalid, private or
  *   unreachable URLs; scans stop at the run's spending limit, counting
  *   scans still in flight, so a run never overspends.
+ * - Agent scan: reuses lib/checks/agents.ts through runCheckSet; an
+ *   agent-ready fixture passes with a summary line, a robots.txt block on
+ *   Claude-User fails readiness; an unpriced agent-scan event is refused
+ *   on the platform so it can't run free.
  * - Scans: the quick scan reuses lib/quickcheck.ts (leaky fixture gets the
  *   .env blocker, clean fixture passes the .env and sourcemap checks); the
  *   full scan reuses runScan and, with no browser, is marked partial and
@@ -68,6 +72,26 @@ check("input: defaults quick, screenshots on, quick concurrency 5",
   p1.scanType === "quick" && p1.includeScreenshots && p1.concurrency === 5);
 const p2 = core.parseInput({ urls: ["a.com"], scanType: "full", maxConcurrency: 9, includeScreenshots: false });
 check("input: full scans capped at 2 in parallel; screenshots can be turned off", p2.concurrency === 2 && !p2.includeScreenshots);
+const pa = core.parseInput({ urls: ["a.com"], scanType: "agent" });
+check("input: agent scan accepted, 5 in parallel by default", pa.scanType === "agent" && pa.concurrency === 5);
+const pa2 = core.parseInput({ urls: ["a.com"], scanType: "agent", maxConcurrency: 50 });
+check("input: agent scans capped at 10 in parallel", pa2.concurrency === 10);
+check("billing: agent scans charge the agent-scan event", core.SCAN_EVENTS.agent === "agent-scan");
+const ppeInfo = (prices: Record<string, number>) => ({ isPayPerEvent: true, perEventPrices: prices });
+check("pricing guard: unpriced agent-scan refused on the platform",
+  typeof core.unpricedEvent("agent", ppeInfo({ "quick-scan": 0.03, "full-scan": 0.09 }), true) === "string");
+check("pricing guard: priced agent-scan allowed",
+  core.unpricedEvent("agent", ppeInfo({ "quick-scan": 0.03, "agent-scan": 0.02 }), true) === null);
+check("pricing guard: never blocks locally or without pay-per-event",
+  core.unpricedEvent("agent", ppeInfo({}), false) === null &&
+  core.unpricedEvent("agent", { isPayPerEvent: false, perEventPrices: {} }, true) === null);
+check("pricing guard: quick and full still run when priced",
+  core.unpricedEvent("quick", ppeInfo({ "quick-scan": 0.03 }), true) === null &&
+  core.unpricedEvent("full", ppeInfo({ "full-scan": 0.09 }), true) === null);
+check("pricing guard: main.ts checks before scanning",
+  /unpricedEvent\(opts\.scanType/.test(readFileSync(join(root, "apify", "src", "main.ts"), "utf8")));
+const agentStatus = core.statusMessage({ scanType: "agent", requested: 2, scanned: 2, charged: 2, errors: 0, notScannedBudget: [], notScannedOverCap: [], ready: 1, notReady: 1 });
+check("status: agent runs say agent-ready", /1 agent-ready, 1 not ready/.test(agentStatus), agentStatus);
 const many = Array.from({ length: 130 }, (_, i) => `https://s${i}.example.com`);
 const p3 = core.parseInput({ urls: many });
 check("input: 100-URL cap, rest reported as skipped", p3.urls.length === 100 && p3.skipped.length === 30);
@@ -189,6 +213,40 @@ const clean = createServer((req, res) => {
   res.writeHead(404, SAFE_HEADERS);
   res.end("not found");
 });
+const agentReady = createServer((req, res) => {
+  if (req.url === "/") {
+    res.writeHead(200, { "Content-Type": "text/html" });
+    return res.end(
+      '<html><head><title>Ready</title><script type="application/ld+json">{"@type":"Organization","name":"Ready"}</script></head><body><main>' +
+        "Ready is a product that helps teams ship faster. ".repeat(10) +
+        "</main></body></html>",
+    );
+  }
+  if (req.url === "/robots.txt") {
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    return res.end("User-agent: GPTBot\nDisallow: /\n\nUser-agent: *\nAllow: /\n");
+  }
+  if (req.url === "/llms.txt") {
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    return res.end("# Ready\n\n> Ships faster.\n\n- [Docs](https://ready.example/docs)\n");
+  }
+  res.writeHead(404);
+  res.end("not found");
+});
+const agentBlocked = createServer((req, res) => {
+  if (req.url === "/robots.txt") {
+    res.writeHead(200, { "Content-Type": "text/plain" });
+    return res.end("User-agent: Claude-User\nDisallow: /\n");
+  }
+  if (req.url === "/") {
+    res.writeHead(200, { "Content-Type": "text/html" });
+    return res.end("<html><body>" + "Blocked site copy for people. ".repeat(20) + "</body></html>");
+  }
+  res.writeHead(404);
+  res.end("not found");
+});
+const agentReadyUrl = `http://127.0.0.1:${await listen(agentReady, "127.0.0.1")}`;
+const agentBlockedUrl = `http://127.0.0.1:${await listen(agentBlocked, "127.0.0.1")}`;
 const leakyUrl = `http://127.0.0.1:${await listen(leaky, "127.0.0.1")}`;
 const cleanUrl = `http://localhost:${await listen(clean, "127.0.0.1")}`;
 const deadServer = createServer();
@@ -222,6 +280,21 @@ const e3 = await rejects(() => scanners.quickScan("http://10.0.0.5"));
 check("quick: private IP refused → ScanInputError", e3 instanceof core.ScanInputError, String(e3));
 const e4 = await rejects(() => scanners.quickScan("ftp://x y"));
 check("quick: invalid url → ScanInputError", e4 instanceof core.ScanInputError, String(e4));
+
+const a1 = await scanners.agentScan(agentReadyUrl);
+check("agent: ready fixture is agent-ready with no warnings",
+  a1.ready && a1.warnings === 0 && a1.blockers === 0 && a1.scanType === "agent", JSON.stringify(a1.findings.map((f) => f.title)));
+check("agent: both agent checks reported", a1.checks.map((c) => c.id).join(",") === "agent-access,agent-discovery");
+check("agent: summary line names what it found", /llms\.txt/.test(a1.agentSummary ?? "") && /structured data/.test(a1.agentSummary ?? ""), a1.agentSummary);
+check("agent: blocking GPTBot (training) isn't flagged", !a1.findings.some((f) => /GPTBot/.test(f.title)));
+const a2 = await scanners.agentScan(agentBlockedUrl);
+check("agent: robots.txt block on Claude-User → warning, not agent-ready",
+  !a2.ready && a2.findings.some((f) => f.severity === "warning" && /Claude-User/.test(f.title)));
+check("agent: missing llms.txt is info only", a2.findings.some((f) => f.title === "No llms.txt" && f.severity === "info"));
+const a3 = await rejects(() => scanners.agentScan(deadUrl));
+check("agent: dead site → ScanInputError (not charged)", a3 instanceof core.ScanInputError, String(a3));
+const a4 = await rejects(() => scanners.agentScan("http://10.0.0.5"));
+check("agent: private IP refused → ScanInputError", a4 instanceof core.ScanInputError, String(a4));
 
 const stored: string[] = [];
 const f1 = await scanners.fullScan(leakyUrl, {
@@ -273,7 +346,7 @@ check("input schema: maxConcurrency max matches the parser",
 check("input schema: no default+required clash",
   (schema.required as string[]).every((k) => !("default" in schema.properties[k])));
 const ds = JSON.parse(readFileSync(join(actorDir, actor.storages.dataset), "utf8"));
-const itemKeys = new Set([...Object.keys(f1), ...Object.keys(q1), "error", "partial", "forecast", "screenshots"]);
+const itemKeys = new Set([...Object.keys(f1), ...Object.keys(q1), ...Object.keys(a1), "error", "partial", "forecast", "screenshots"]);
 const viewFields = Object.values(ds.views as Record<string, { transformation: { fields: string[] } }>).flatMap((v) => v.transformation.fields);
 check("dataset schema: views only name fields the Actor writes", viewFields.every((f) => itemKeys.has(f)), viewFields.filter((f) => !itemKeys.has(f)).join(","));
 const dockerfile = readFileSync(join(actorDir, "Dockerfile"), "utf8");
@@ -281,7 +354,8 @@ const pkg = JSON.parse(readFileSync(join(root, "apify", "package.json"), "utf8")
 const tags = [...dockerfile.matchAll(/apify\/actor-node-playwright-chrome:\d+-([\d.]+)/g)].map((m) => m[1]);
 check("Dockerfile: Playwright image tag matches apify/package.json",
   tags.length === 2 && tags.every((t) => t === pkg.dependencies.playwright), `${tags} vs ${pkg.dependencies.playwright}`);
-check("README: Store listing exists and names both prices", /quick-scan/.test(readFileSync(join(actorDir, actor.readme), "utf8")));
+const storeReadme = readFileSync(join(actorDir, actor.readme), "utf8");
+check("README: Store listing names every billing event", Object.values(core.SCAN_EVENTS).every((e) => storeReadme.includes(`\`${e}\``)));
 
 // ---------- end to end: the built Actor ----------
 const dist = join(root, "apify", "dist", "main.js");
@@ -326,6 +400,7 @@ if (!existsSync(dist) || !existsSync(join(root, "apify", "node_modules", "apify"
       actorChargeEvents: {
         "quick-scan": { eventPriceUsd: 0.03, eventTitle: "Quick scan" },
         "full-scan": { eventPriceUsd: 0.09, eventTitle: "Full scan" },
+        "agent-scan": { eventPriceUsd: 0.02, eventTitle: "Agent readiness scan" },
       },
     },
   });
@@ -357,6 +432,12 @@ if (!existsSync(dist) || !existsSync(join(root, "apify", "node_modules", "apify"
   check("e2e: full scan charged as full-scan", r3.code === 0 && r3.charges.length === 1 && r3.charges[0].eventName === "full-scan", r3.out.slice(-800));
   check("e2e: full scan item has the wider check list", (r3.items[0]?.checks?.length ?? 0) > 3);
 
+  const r6 = await runActorProcess({ urls: [agentReadyUrl, agentBlockedUrl, deadUrl], scanType: "agent" }, ppe);
+  check("e2e: agent scan charged two agent-scan events, error not charged",
+    r6.code === 0 && r6.charges.length === 2 && r6.charges.every((c) => c.eventName === "agent-scan"), r6.out.slice(-800));
+  check("e2e: agent items carry agentSummary", r6.items.filter((i) => i.status === "done").every((i) => typeof i.agentSummary === "string"));
+  check("e2e: agent OUTPUT counts one ready, one not", r6.output?.ready === 1 && r6.output?.notReady === 1, JSON.stringify(r6.output));
+
   const r4 = await runActorProcess({ urls: [deadUrl] }, ppe);
   check("e2e: nothing scannable → run marked failed, nothing charged", r4.code !== 0 && r4.charges.length === 0);
   const r5 = await runActorProcess({ urls: [] }, ppe);
@@ -365,6 +446,8 @@ if (!existsSync(dist) || !existsSync(join(root, "apify", "node_modules", "apify"
 
 leaky.close();
 clean.close();
+agentReady.close();
+agentBlocked.close();
 if (failures) {
   console.log(`\n${failures} FAILED`);
   process.exit(1);

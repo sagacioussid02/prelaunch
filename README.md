@@ -35,7 +35,7 @@ lib/mcpauth.ts         MCP tiers: free per IP, Prelaunch Pro key, MCPize gateway
 mcpize/                bridge MCPize hosts in front of /api/mcp (mcpize.yaml, listing icon)
 docs/                  RapidAPI, Apify Store and MCPize listing drafts, OpenAPI spec for POST /api/v1/check
 .actor/                Apify Actor definition, input/dataset schemas, Dockerfile, Store README
-apify/                 Apify Actor entry (pay per scan): input, billing loop, quick + full scans
+apify/                 Apify Actor entry (pay per scan): input, billing loop, quick, full and agent readiness scans
 extension/             Chrome extension (Manifest V3): scans the open tab in the browser, paid full report via ExtensionPay
 lib/checks/index.ts    central registry — new checks plug in here
 lib/scanner.ts         parallel runner (per-check timeout), grading
@@ -246,10 +246,11 @@ Live on the Apify Store: [whispery_artemisia/prelaunchapi](https://apify.com/whi
 The same scans as an [Apify](https://apify.com) Actor that charges per
 finished scan (pay per event): `quick` runs the three quick-check tests,
 `full` runs every anonymous check, including the browser simulations and
-screenshots. Up to 100 URLs per run; invalid, private or unreachable URLs
+screenshots, and `agent` runs the two AI agent readiness checks
+(`lib/checks/agents.ts`). Up to 100 URLs per run; invalid, private or unreachable URLs
 get an error item and aren't charged; scans stop at the run's spending
 limit. Definition in `.actor/`, code in `apify/` (it bundles `lib/` with
-esbuild into the Playwright image). Prices ($0.03 per quick scan, $0.09 per full scan) and publishing steps:
+esbuild into the Playwright image). Prices ($0.03 per quick scan, $0.09 per full scan; agent scan proposed at $0.02 and refused until it's priced in Console) and publishing steps:
 [docs/apify-listing.md](docs/apify-listing.md).
 
 ## Chrome extension (Prelaunch for Chrome)
@@ -326,7 +327,7 @@ node scripts/test-check-outcomes.ts # each check shows passed / issues / failed 
 node scripts/test-ci-auth.ts     # GitHub Action server side: keys, OIDC verification, tiers, /api/ci/scan limits
 node scripts/test-api-check.ts   # pay-per-call API: gateway secret, 3 checks on leaky/clean fixtures, SSRF, per-user/host/global limits
 node scripts/test-ci-action.ts   # GitHub Action: target/summary helpers, full runs against stub Prelaunch + GitHub APIs
-node scripts/test-apify-actor.ts # Apify Actor: input, per-scan billing + spending limit, quick/full scans, schemas (end-to-end once apify/ is built)
+node scripts/test-apify-actor.ts # Apify Actor: input, per-scan billing + spending limit, quick/full/agent scans, schemas (end-to-end once apify/ is built)
 node scripts/test-chrome-extension.ts # Chrome extension: release manifest, built worker (free/paid tiers, host scoping, parity with the quick check), popup in jsdom (needs `npm install` in extension/)
 node scripts/test-launch-pass.ts # Launch Pass: price env, per-price dedupe, route ignores a browser price, 429; analytics id/query redaction
 node scripts/test-agent500.ts   # Agent 500 badge: import maths on all 500 December sites, badge wording, paid-year dates, verification token
