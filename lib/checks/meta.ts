@@ -73,6 +73,34 @@ export const CHECK_META: Record<string, CheckMeta> = {
     looksFor: "Looks for llms.txt, llms-full.txt, a Markdown version of your pages, structured data, and an MCP server card if you mention MCP.",
     why: "These tell AI agents where your content is and let them read it cheaply, so answers about you are accurate and link back.",
   },
+  "commercial-pricing": {
+    looksFor: "Looks for a pricing page linked from your home page (or at /pricing) and checks that it shows a price or a free tier.",
+    why: "Visitors who can't find a price usually leave rather than ask, and launch traffic is the most expensive kind to lose.",
+  },
+  "commercial-checkout": {
+    looksFor: "Looks for a signup, trial or buy link on your home and pricing pages, and spots hosted checkouts such as Stripe, Paddle and Lemon Squeezy. It never clicks Buy.",
+    why: "Launch visitors who like what they see need one obvious next step.",
+  },
+  "commercial-legal": {
+    looksFor: "Finds your terms, privacy and refund pages and checks that they load and aren't unfilled templates.",
+    why: "Payment providers, app stores and privacy law all expect these before you take money or collect emails.",
+  },
+  "commercial-contact": {
+    looksFor: "Looks for a support email or a contact page linked from your home page.",
+    why: "A customer with a billing problem and no way to reach you files a chargeback instead.",
+  },
+  "commercial-email-dns": {
+    looksFor: "Looks up your domain's MX, SPF and DMARC records.",
+    why: "Without them, receipts, password resets and replies from your domain land in spam or bounce.",
+  },
+  "commercial-analytics": {
+    looksFor: "Looks for an analytics script in your page and its first few JavaScript bundles.",
+    why: "Without analytics you can't tell where launch visitors came from or where they dropped off.",
+  },
+  "commercial-consent": {
+    looksFor: "When your page loads trackers that set cookies (Google Analytics, Meta Pixel and similar), looks for a cookie consent tool.",
+    why: "EU and UK visitors must agree before tracking cookies are set.",
+  },
   "custom-404": {
     looksFor: "Requests a page that cannot exist and checks that you return a real, branded 404.",
     why: "Soft-404s hurt SEO and a default error page looks unfinished.",

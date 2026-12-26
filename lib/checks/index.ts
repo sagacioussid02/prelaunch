@@ -8,6 +8,7 @@ import { errorChecks } from "./errors.ts";
 import { simulationChecks } from "./simulations.ts";
 import { surgeChecks } from "./surge.ts";
 import { agentChecks } from "./agents.ts";
+import { commercialChecks } from "./commercial.ts";
 
 export const registry: Check[] = [
   ...secretChecks,
@@ -18,4 +19,6 @@ export const registry: Check[] = [
   ...errorChecks,
   ...simulationChecks,
   ...surgeChecks,
+  // Packs: scored on their own, never in the launch grade (lib/scanner.ts buildPacks).
+  ...commercialChecks,
 ];

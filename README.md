@@ -93,6 +93,38 @@ from a sample of pages: Active CPU per function run is assumed (50 ms), and
 ISR, middleware and bot traffic aren't modelled. Pro costs use Vercel's
 "starting at" rates after the $20 usage credit, so they are a floor.
 
+## Check packs: Commercial readiness
+
+A pack is a group of checks with its own score, shown in the report beside
+the launch grade rather than folded into it (`Check.pack`,
+`ScanResult.packs`, `buildPacks` in `lib/scanner.ts`). Pack findings never
+count toward the launch score, grade or verdict, so adding a pack doesn't
+move existing grades, monitor alerts or badges.
+
+The first pack, **Commercial readiness** (`lib/checks/commercial.ts`), asks
+whether a site can take money and be trusted with it. All seven checks are
+passive (public GETs and DNS lookups for the site's own domain) and none is
+a blocker:
+
+| Check | Looks for |
+| --- | --- |
+| `commercial-pricing` | A pricing page (linked, or `/pricing`) that shows a price or free tier |
+| `commercial-checkout` | A signup, trial or buy link; Stripe, Paddle, Lemon Squeezy, Gumroad, Polar or Chargebee checkouts (detected, never clicked) |
+| `commercial-legal` | Terms and privacy pages that load and aren't unfilled templates; a refund policy when the site takes payments |
+| `commercial-contact` | A `mailto:` link, a contact or support page, or an email address |
+| `commercial-email-dns` | MX, SPF and DMARC records for the site's domain (skipped on shared hosts such as `*.vercel.app`) |
+| `commercial-analytics` | A known analytics script in the page or its first six same-site bundles (info only) |
+| `commercial-consent` | Cookie-setting trackers loaded with no consent tool |
+
+A single-page app that answers 200 with the same shell on every path isn't
+mistaken for having those pages: each candidate page is compared with a
+bogus-path response, and link-based checks report "didn't run" when the
+home page has almost no links without JavaScript.
+
+The website report shows the pack as its own section. The JSON report
+carries it as `packs.commercial`; the GitHub Action comment, MCP tools and
+API summaries don't mention it yet.
+
 ## Deploy monitoring
 
 On a report page, "Enable monitoring" returns a deploy-hook URL
@@ -328,6 +360,7 @@ node scripts/test-api-check.ts   # pay-per-call API: gateway secret, 3 checks on
 node scripts/test-ci-action.ts   # GitHub Action: target/summary helpers, full runs against stub Prelaunch + GitHub APIs
 node scripts/test-apify-actor.ts # Apify Actor: input, per-scan billing + spending limit, quick/full scans, schemas (end-to-end once apify/ is built)
 node scripts/test-chrome-extension.ts # Chrome extension: release manifest, built worker (free/paid tiers, host scoping, parity with the quick check), popup in jsdom (needs `npm install` in extension/)
+node scripts/test-commercial-readiness.ts # Commercial readiness pack: helpers, ready/bare/SPA fixtures, fake DNS, pack scoring kept out of the launch grade
 node scripts/test-launch-pass.ts # Launch Pass: price env, per-price dedupe, route ignores a browser price, 429; analytics id/query redaction
 node scripts/test-agent500.ts   # Agent 500 badge: import maths on all 500 December sites, badge wording, paid-year dates, verification token
 node scripts/scan-once.ts <url>  # one-off scan, writes report.html
