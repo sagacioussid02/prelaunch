@@ -13,6 +13,8 @@ import type { SurgeForecast } from "./surge/model.ts";
 import { roughly } from "./surge/model.ts";
 import { PLANS, RESOURCES } from "./surge/pricing.ts";
 import { launchVerdict } from "./verdict.ts";
+import { autoFixKind, defaultFixTool, FIX_TOOL_NAMES, FIX_TOOLS, fixPrompt } from "./fixes/prompts.ts";
+import { UNKNOWN_STACK } from "./fixes/stack.ts";
 
 export { LAUNCH_READY_SCORE } from "./verdict.ts";
 
@@ -140,6 +142,15 @@ export const REPORT_CSS = `
 .pl-f-why,.pl-f-fix{margin-top:10px;font-size:14px;line-height:1.5;color:#c3cfdc}
 .pl-f-why b{color:#e8edf2}
 .pl-f-fix{background:#0d1520;border-radius:10px;padding:10px 12px}
+.pl-fx{margin-top:10px;font-size:14px}
+.pl-fx summary{cursor:pointer;color:#7cb7ff;font-weight:600}
+.pl-fx[open] summary{margin-bottom:10px}
+.pl-fx-tools{display:flex;gap:8px;align-items:center;flex-wrap:wrap;color:var(--muted);font-size:13px}
+.pl-fx-tools .pl-btn{padding:6px 12px;font-size:13px;border:0;cursor:pointer;font-family:inherit}
+.pl-fx-tools .pl-btn[aria-pressed="true"]{outline:2px solid #7cb7ff}
+.pl-fx pre{margin:10px 0 0;max-height:300px;overflow:auto;font-family:ui-monospace,monospace;font-size:12px;color:#c3cfdc;background:#0d1520;border-radius:8px;padding:10px 12px;white-space:pre-wrap;word-break:break-word}
+.pl-fx-auto{margin:8px 0 0;color:var(--muted);font-size:13px}
+@media print{.pl-fx{display:none}}
 .pl-empty{text-align:center;color:#86efac;font-weight:600;margin:32px 0}
 
 .pl-actions{display:flex;justify-content:center;gap:12px;flex-wrap:wrap;margin-top:32px}
@@ -252,7 +263,39 @@ export function outcomeSummary(progress: CheckProgress[]): string {
   return parts.filter(([n]) => n > 0).map(([n, l]) => `${n} ${l}`).join(" · ");
 }
 
-function findingCard(f: Finding, i: number): string {
+/**
+ * "Fix it for me": a prompt per coding tool, the site's own builder (or
+ * Cursor) shown first. The tool buttons copy their prompt and show it
+ * (app/components/ReportShell.tsx); the downloaded report just shows the
+ * first one.
+ */
+function fixBlock(f: Finding, i: number, result?: ScanResult): string {
+  if (!result) return "";
+  const stack = result.stack ?? UNKNOWN_STACK;
+  const first = defaultFixTool(stack);
+  const tools = [first, ...FIX_TOOLS.filter((t) => t !== first)];
+  const id = (t: string) => `pl-fx-${i}-${t}`;
+  const buttons = tools
+    .map(
+      (t) =>
+        `<button type="button" class="pl-btn pl-btn2" data-copy-target="${id(t)}" data-fx-show="${id(t)}" data-copied="Copied" aria-pressed="${t === first}">${esc(FIX_TOOL_NAMES[t])}</button>`,
+    )
+    .join("");
+  const prompts = tools
+    .map((t) => `<pre id="${id(t)}" data-fx-prompt${t === first ? "" : " hidden"}>${esc(fixPrompt(f, { url: result.url, stack, tool: t }))}</pre>`)
+    .join("");
+  const auto = autoFixKind(f)
+    ? `<p class="pl-fx-auto">Prelaunch's GitHub Action can open a pull request with this fix: add <code>fix-pr: true</code> to the action.</p>`
+    : "";
+  return `
+    <details class="pl-fx">
+      <summary>Fix it with AI</summary>
+      <div class="pl-fx-tools">Copy the prompt for ${buttons}</div>
+      ${prompts}${auto}
+    </details>`;
+}
+
+function findingCard(f: Finding, i: number, result?: ScanResult): string {
   const why = f.why ?? metaFor(f.checkId).why;
   return `
   <div class="pl-f rise" style="--c:${SEVERITY_COLOR[f.severity]};--i:${i}">
@@ -262,7 +305,7 @@ function findingCard(f: Finding, i: number): string {
     </div>
     <div class="pl-f-loc">${esc(f.location)}</div>
     <div class="pl-f-why"><b>Why it matters:</b> ${esc(why)}</div>
-    <div class="pl-f-fix"><b>How to fix:</b> ${esc(f.fix)}${f.fixLink ? ` <a href="${esc(f.fixLink)}" target="_blank" rel="noopener">Read more →</a>` : ""}</div>
+    <div class="pl-f-fix"><b>How to fix:</b> ${esc(f.fix)}${f.fixLink ? ` <a href="${esc(f.fixLink)}" target="_blank" rel="noopener">Read more →</a>` : ""}</div>${fixBlock(f, i, result)}
   </div>`;
 }
 
@@ -416,7 +459,7 @@ export function renderReportBody(
       return `
       <h2><span style="color:${SEVERITY_COLOR[sev]}">●</span> ${SEVERITY_LABEL[sev]} <span class="count">${list.length}</span></h2>
       <p class="sub">${SEVERITY_BLURB[sev]}</p>
-      ${list.map((f) => findingCard(f, idx++)).join("\n")}`;
+      ${list.map((f) => findingCard(f, idx++, result)).join("\n")}`;
     })
     .join("\n");
 

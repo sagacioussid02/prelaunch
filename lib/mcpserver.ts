@@ -15,6 +15,10 @@
  *                    notifications meanwhile; if the scan is still running
  *                    then, it answers with the scan id to poll.
  * - get_scan_result  reads a full scan by id (no scan quota used).
+ * - get_fixes        "Fix it for me": a ready-to-apply fix prompt for each
+ *                    finding of a full scan, written for the site's stack
+ *                    (lib/fixes/prompts.ts), so the agent can fix, deploy
+ *                    and run full_scan again to confirm. No scan quota used.
  *
  * Owner-only ("full" mode) checks need ownership proof and are not offered
  * here, as with the GitHub Action and the API.
@@ -48,6 +52,8 @@ import { getScanChecked } from "./scanstatus.ts";
 import { siteUrl } from "./siteurl.ts";
 import { newScanId } from "./store.ts";
 import { launchVerdict } from "./verdict.ts";
+import { buildFixes, describeFixScope, FIX_TOOLS, type FixScope, type FixTool } from "./fixes/prompts.ts";
+import { describeStack } from "./fixes/stack.ts";
 
 export const MCP_SERVER_NAME = "prelaunch";
 export const MCP_SERVER_VERSION = "1.0.0";
@@ -369,6 +375,32 @@ async function getScanResult(
   return toolOk(scanSummaryLine(s), s);
 }
 
+async function getFixes(
+  ctx: McpCallContext,
+  deps: Required<McpServerDeps>,
+  scanId: string,
+  tool: FixTool,
+  scope: FixScope,
+): Promise<CallToolResult> {
+  const r = await checkLimit(`${ctx.auth.limitKey}:get_fixes`, SCAN_RESULT_READS_PER_HOUR, RATE_WINDOW_SECONDS);
+  if (!r.allowed) return toolError(`Too many fix requests this hour.${retryText(r.retryAfterSeconds)}`);
+  if (!SCAN_ID_PATTERN.test(scanId)) return toolError("That is not a Prelaunch scan id.");
+  const scan = await deps.readScan(scanId);
+  if (!scan) return toolError("No scan with that id. Scans are kept for a limited time; run full_scan again.");
+  if (scan.status === "running") return toolError(`The scan of ${scan.url} is still running. Call get_scan_result until it is done, then get_fixes.`);
+  if (scan.status === "failed") return toolError(`The scan of ${scan.url} failed (${scan.error ?? "no reason given"}), so there is nothing to fix yet. Run full_scan again.`);
+  const result = buildFixes(scan, { tool, scope });
+  const reportUrl = `${deps.baseUrl()}/r/${encodeURIComponent(scan.id)}`;
+  const stack = describeStack(result.stack);
+  const auto = result.fixes.filter((f) => f.autoFix).length;
+  const summary = result.fixes.length
+    ? `${result.fixes.length} fix${result.fixes.length === 1 ? "" : "es"} for ${scan.url} (${describeFixScope(scope)})${stack ? `, written for ${stack}` : ""}. ` +
+      "Apply each prompt's change, deploy, then call full_scan on the same URL to confirm the findings are gone." +
+      (auto ? ` ${auto} of them can also be fixed by a pull request from Prelaunch's GitHub Action (fix-pr: true).` : "")
+    : `Nothing to fix for ${scan.url} (${describeFixScope(scope)}).`;
+  return toolOk(summary, { tool: "get_fixes", ...result, reportUrl, next: "After deploying the fixes, call full_scan on the same URL to confirm." });
+}
+
 function tierNote(tier: McpTier): string {
   const q = describeLimit(mcpToolLimit(tier, "quick_scan"));
   const f = describeLimit(mcpToolLimit(tier, "full_scan"));
@@ -380,6 +412,7 @@ export const SERVER_INSTRUCTIONS =
   "for a fast yes/no on launch blockers (exposed .env files, public source maps, security headers). " +
   "Use full_scan before a launch or release for the full public audit, which adds headless-browser " +
   "page loads, mobile layout, accessibility, performance, broken links, SEO and AI-agent readiness, and returns a shareable report link. " +
+  "After a full_scan, call get_fixes with its scanId for a fix prompt per finding, apply them, deploy and run full_scan again to confirm. " +
   "Only scan sites you own or are responsible for. Scans are read-only.";
 
 export function createPrelaunchMcpServer(ctx: McpCallContext, deps: McpServerDeps = {}): McpServer {
@@ -471,6 +504,34 @@ export function createPrelaunchMcpServer(ctx: McpCallContext, deps: McpServerDep
       annotations: { readOnlyHint: true, idempotentHint: true },
     },
     guard(async ({ scanId }: { scanId: string }) => getScanResult(ctx, d, scanId)),
+  );
+
+  server.registerTool(
+    "get_fixes",
+    {
+      title: "Get fixes for a scan's findings",
+      description:
+        "\"Fix it for me\": for a finished full_scan, returns a ready-to-apply fix for each finding, written for the " +
+        "site's stack (Next.js App or Pages Router, Vite, Nuxt, SvelteKit, Astro; Vercel, Netlify or Cloudflare; Lovable " +
+        "or v0 projects): which file or setting to change, the exact header, URL or element, and how to check it worked. " +
+        "Apply the changes in the user's codebase, deploy, then call full_scan on the same URL to confirm. Findings marked " +
+        "autoFix can also be fixed by a pull request from Prelaunch's GitHub Action. Does not use scan quota.",
+      inputSchema: {
+        scanId: z.string().min(1).max(64).describe("The scanId full_scan returned"),
+        tool: z
+          .enum(FIX_TOOLS as unknown as [FixTool, ...FixTool[]])
+          .optional()
+          .describe("Which coding tool the prompts are worded for (default claude-code)"),
+        scope: z
+          .enum(["blocker", "warning", "all"])
+          .optional()
+          .describe("blocker: blockers only; warning: blockers and warnings (default); all: info items too"),
+      },
+      annotations: { readOnlyHint: true, idempotentHint: true },
+    },
+    guard(async ({ scanId, tool, scope }: { scanId: string; tool?: FixTool; scope?: FixScope }) =>
+      getFixes(ctx, d, scanId, tool ?? "claude-code", scope ?? "warning"),
+    ),
   );
 
   return server;
