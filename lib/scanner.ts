@@ -16,6 +16,7 @@ import { registry } from "./checks/index.ts";
 import { closeSession, getBrowserAvailability } from "./checks/browser.ts";
 import { metaFor } from "./checks/meta.ts";
 import { assertSafeHostname } from "./ssrf.ts";
+import { runWithOriginHeaders } from "./originheaders.ts";
 
 export const CHECK_TIMEOUT_MS = 15_000;
 export const TOTAL_BUDGET_MS = 45_000;
@@ -148,14 +149,35 @@ export function scanProgress(mode: ScanMode): CheckProgress[] {
   return [...initialProgress(mode), ...skipped];
 }
 
+export interface RunScanOptions {
+  hostPlan?: HostPlan;
+  /**
+   * Headers sent only to the scanned origin, e.g. a Vercel deployment's
+   * protection bypass (lib/originheaders.ts). Never stored in the result.
+   */
+  originHeaders?: Record<string, string>;
+}
+
 export async function runScan(
   rawUrl: string,
   mode: ScanMode,
   id: string,
   onProgress?: (progress: CheckProgress[]) => void,
-  opts: { hostPlan?: HostPlan } = {},
+  opts: RunScanOptions = {},
 ): Promise<ScanResult> {
   const target = normalizeUrl(rawUrl);
+  return runWithOriginHeaders(target, opts.originHeaders, () =>
+    runScanAt(target, mode, id, onProgress, opts),
+  );
+}
+
+async function runScanAt(
+  target: string,
+  mode: ScanMode,
+  id: string,
+  onProgress: ((progress: CheckProgress[]) => void) | undefined,
+  opts: RunScanOptions,
+): Promise<ScanResult> {
   // Fail fast on SSRF targets (loopback/metadata/private). Every individual
   // request is re-validated in cachedGet too; this gives a clean early error.
   await assertSafeHostname(new URL(target).hostname);

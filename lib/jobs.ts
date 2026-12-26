@@ -34,7 +34,12 @@ export async function startScanJob(
   url: string,
   mode: ScanMode,
   id: string,
-  opts: { deadlineMs?: number; hostPlan?: HostPlan } = {},
+  opts: {
+    deadlineMs?: number;
+    hostPlan?: HostPlan;
+    /** Sent only to the scanned origin (lib/originheaders.ts); never persisted. */
+    originHeaders?: Record<string, string>;
+  } = {},
 ): Promise<{ done: Promise<ScanResult | null> }> {
   const deadlineMs = opts.deadlineMs ?? SCAN_DEADLINE_MS;
   const placeholder: ScanResult = {
@@ -77,7 +82,10 @@ export async function startScanJob(
     timer = setTimeout(() => resolve("deadline"), deadlineMs);
   });
 
-  const scan = runScan(url, mode, id, onProgress, { hostPlan: opts.hostPlan }).then(
+  const scan = runScan(url, mode, id, onProgress, {
+    hostPlan: opts.hostPlan,
+    originHeaders: opts.originHeaders,
+  }).then(
     (result) => ({ ok: true as const, result }),
     (err: unknown) => ({ ok: false as const, err }),
   );

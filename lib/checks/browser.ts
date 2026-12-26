@@ -24,6 +24,7 @@ import type { Browser, BrowserContext, Page, Request } from "playwright";
 import type { BrowserAvailability, ScanContext } from "./types.ts";
 import { assertSafeHostname } from "../ssrf.ts";
 import { saveShot } from "../store.ts";
+import { currentOriginHeaders, headersFor } from "../originheaders.ts";
 
 export const VIEWPORTS = {
   desktop: { width: 1440, height: 900, mobile: false, label: "Desktop · 1440×900" },
@@ -307,6 +308,8 @@ export function getBrowserAvailability(ctx: ScanContext): Promise<BrowserAvailab
 
 async function guardContext(context: BrowserContext, readOnly: boolean): Promise<void> {
   const hostOk = new Map<string, Promise<boolean>>();
+  // Captured now: route callbacks run outside the scan's async context.
+  const originHeaders = currentOriginHeaders();
   await context.route("**/*", async (route) => {
     const req = route.request();
     let u: URL;
@@ -327,6 +330,12 @@ async function guardContext(context: BrowserContext, readOnly: boolean): Promise
       hostOk.set(u.hostname, ok);
     }
     if (!(await ok)) return route.abort("blockedbyclient");
+    // Same-origin only (lib/originheaders.ts): a deployment's protection
+    // bypass never reaches third-party hosts the page loads.
+    const extra = headersFor(u.toString(), originHeaders);
+    if (Object.keys(extra).length) {
+      return route.continue({ headers: { ...req.headers(), ...extra } });
+    }
     return route.continue();
   });
 }
