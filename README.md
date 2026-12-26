@@ -326,6 +326,7 @@ node scripts/test-check-outcomes.ts # each check shows passed / issues / failed 
 node scripts/test-ci-auth.ts     # GitHub Action server side: keys, OIDC verification, tiers, /api/ci/scan limits
 node scripts/test-api-check.ts   # pay-per-call API: gateway secret, 3 checks on leaky/clean fixtures, SSRF, per-user/host/global limits
 node scripts/test-ci-action.ts   # GitHub Action: target/summary helpers, full runs against stub Prelaunch + GitHub APIs
+node scripts/test-appsumo.ts      # AppSumo lifetime deal: webhook signature + events, redeem/claim, lifetime plans
 node scripts/test-apify-actor.ts # Apify Actor: input, per-scan billing + spending limit, quick/full scans, schemas (end-to-end once apify/ is built)
 node scripts/test-chrome-extension.ts # Chrome extension: release manifest, built worker (free/paid tiers, host scoping, parity with the quick check), popup in jsdom (needs `npm install` in extension/)
 node scripts/test-launch-pass.ts # Launch Pass: price env, per-price dedupe, route ignores a browser price, 429; analytics id/query redaction

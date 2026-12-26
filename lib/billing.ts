@@ -37,7 +37,8 @@ import { promises as fs } from "node:fs";
 import { join } from "node:path";
 import Stripe from "stripe";
 import { dbConfigured, dbQuery } from "./db.ts";
-import { FREE_PLAN, PRO_PLAN, planForEmail, type Plan } from "./plans.ts";
+import { lifetimePlanForEmail } from "./appsumo.ts";
+import { betterPlan, FREE_PLAN, PRO_PLAN, planForEmail, type Plan } from "./plans.ts";
 
 export type SubscriptionStatus = Stripe.Subscription.Status;
 
@@ -249,8 +250,11 @@ export async function upsertSubscription(sub: Subscription): Promise<Subscriptio
  */
 export async function planForEmailAsync(email: string): Promise<Plan> {
   const sub = await getSubscription(email).catch(() => null);
-  if (sub && isProSubscriptionStatus(sub.status)) return PRO_PLAN;
-  return planForEmail(email);
+  const paid = sub && isProSubscriptionStatus(sub.status) ? PRO_PLAN : planForEmail(email);
+  // An AppSumo lifetime license linked to this email (lib/appsumo.ts).
+  // The more generous plan wins; a lookup failure never downgrades.
+  const lifetime = await lifetimePlanForEmail(email).catch(() => null);
+  return lifetime ? betterPlan(paid, lifetime) : paid;
 }
 
 export type BillingEventAction =
