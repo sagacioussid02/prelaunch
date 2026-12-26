@@ -2,8 +2,9 @@
  * Production persistence for scans, monitors, the waitlist, monitor
  * notifications and billing subscriptions (issue #3, Phase 0 steps
  * 1, 3, 4 and 6), the scan request log (issue #6, Phase 1;
- * lib/scanlog.ts), GitHub Action keys (lib/cikeys.ts) and Launch Pass
- * reservations (lib/launchpass.ts).
+ * lib/scanlog.ts), GitHub Action keys (lib/cikeys.ts), Launch Pass
+ * reservations (lib/launchpass.ts) and AppSumo lifetime licenses
+ * (lib/appsumo.ts).
  *
  * Ported from the local prototype's lib/db.ts. When DATABASE_URL is set
  * (Neon Postgres at deploy), Postgres is the authoritative store for scans
@@ -116,6 +117,16 @@ async function ensureSchema(): Promise<void> {
           revoked_at TIMESTAMPTZ
         );
         CREATE INDEX IF NOT EXISTS ci_keys_email_idx ON ci_keys (email);
+        CREATE TABLE IF NOT EXISTS appsumo_licenses (
+          license_key TEXT PRIMARY KEY,
+          email TEXT,
+          claim_token TEXT,
+          data JSONB NOT NULL,
+          created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+          updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+        );
+        CREATE INDEX IF NOT EXISTS appsumo_licenses_email_idx ON appsumo_licenses (email);
+        CREATE INDEX IF NOT EXISTS appsumo_licenses_claim_idx ON appsumo_licenses (claim_token);
       `);
     })();
   }

@@ -12,6 +12,7 @@
  *
  * Free: 1 monitor, passive scans only, daily checks (1440 min floor).
  * Pro:  10 monitors, full scans allowed, hourly checks (60 min floor).
+ * Lifetime (AppSumo): 3, 10 or 25 monitors by tier, full scans, hourly.
  *
  * Plan resolution: billing (step 6, lib/billing.ts) is primary —
  * the monitor route calls `planForEmailAsync`, where a stored Stripe
@@ -28,7 +29,7 @@
 
 import type { ScanMode } from "./checks/types.ts";
 
-export type PlanId = "free" | "pro";
+export type PlanId = "free" | "pro" | "lifetime";
 
 export interface Plan {
   id: PlanId;
@@ -57,7 +58,38 @@ export const PRO_PLAN: Plan = {
   allowFullMode: true,
 };
 
-export const PLANS: Record<PlanId, Plan> = { free: FREE_PLAN, pro: PRO_PLAN };
+export const PLANS: Record<"free" | "pro", Plan> = { free: FREE_PLAN, pro: PRO_PLAN };
+
+/**
+ * Lifetime plans sold as an AppSumo lifetime deal (lib/appsumo.ts). One
+ * payment, no renewal; the tier the buyer holds sets the monitor cap.
+ * Tier 2 matches Pro's limits, so a lifetime buyer never gets less than
+ * a monthly subscriber at the same tier.
+ */
+export const LIFETIME_TIERS: Record<number, { maxMonitors: number; minIntervalMinutes: number }> = {
+  1: { maxMonitors: 3, minIntervalMinutes: 60 },
+  2: { maxMonitors: 10, minIntervalMinutes: 60 },
+  3: { maxMonitors: 25, minIntervalMinutes: 60 },
+};
+
+export function lifetimePlanForTier(tier: number): Plan {
+  const top = Math.max(...Object.keys(LIFETIME_TIERS).map(Number));
+  const t = Math.min(Math.max(1, Math.floor(tier) || 1), top);
+  return {
+    id: "lifetime",
+    name: `Lifetime Tier ${t}`,
+    maxMonitors: LIFETIME_TIERS[t].maxMonitors,
+    minIntervalMinutes: LIFETIME_TIERS[t].minIntervalMinutes,
+    allowFullMode: true,
+  };
+}
+
+/** The more generous of two plans: more monitors, then faster checks. */
+export function betterPlan(a: Plan, b: Plan): Plan {
+  if (a.maxMonitors !== b.maxMonitors) return a.maxMonitors > b.maxMonitors ? a : b;
+  if (a.minIntervalMinutes !== b.minIntervalMinutes) return a.minIntervalMinutes < b.minIntervalMinutes ? a : b;
+  return a.allowFullMode || !b.allowFullMode ? a : b;
+}
 
 /** Public view of a plan: safe to return in API responses. */
 export function publicPlan(plan: Plan): Plan {
@@ -127,7 +159,7 @@ export function checkCreateAllowed(
       reason:
         plan.id === "free"
           ? `Free plan allows ${plan.maxMonitors} monitor — upgrade to Pro for ${PRO_PLAN.maxMonitors}`
-          : `Pro plan allows ${plan.maxMonitors} monitors`,
+          : `${plan.name} plan allows ${plan.maxMonitors} monitors`,
     };
   }
   if (opts.mode === "full" && !plan.allowFullMode) {
