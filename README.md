@@ -11,6 +11,7 @@ fixture.
 lib/checks/types.ts    Check/Finding types, fetch cache, HTML helpers, entropy
 lib/checks/secrets.ts  client-bundle-secrets (FULL), exposed-env, sourcemap-leak
 lib/checks/auth.ts     supabase-anon-exposed, unprotected-api, preview-protection (FULL)
+lib/checks/supabase.ts supabase-data-exposure: which Supabase tables/buckets anyone can read (FULL + verified owner)
 lib/checks/headers.ts  security headers + HTTPS enforcement (passive-safe)
 lib/checks/seo.ts      title/meta/OG/robots/sitemap/favicon/404 (passive-safe)
 lib/checks/agents.ts   agent readiness: bot challenges, AI agents in robots.txt, llms.txt, Markdown, JSON-LD, MCP card (passive-safe)
@@ -56,6 +57,29 @@ hidden/                test outputs (sample report)
   Supabase key review, API probing. Prototype gates it behind
   `x-prelaunch-owner-token` == `PRELAUNCH_OWNER_TOKEN`; v2 replaces this
   with the Vercel deploy-hook ownership flow.
+
+### Supabase data exposure test (full mode, verified owners only)
+
+`supabase-data-exposure` goes one step past "an anon key is in the bundle":
+with the site's own public key it tries a one-row read on each table the
+page's code uses (`.from("…")`) and lists each storage bucket, then reports
+which ones anyone on the internet can read.
+
+- It runs only when the scan carries ownership proof: `/api/scan` in full
+  mode re-fetches `/.well-known/prelaunch-check.txt` and requires it to match
+  the claim token of a domain-verified monitor for the same origin
+  (`confirmSiteOwnership` in lib/monitor.ts, `proveOwnership` in
+  lib/ownership.ts). The owner token alone is not enough. Without proof the
+  check shows "didn't run" and sends nothing to Supabase.
+- Read-only: GET/HEAD on the Data API and storage's list call, no RPC.
+  Only an anon JWT or `sb_publishable_` key is used, only to
+  `https://<ref>.supabase.co`, redirects not followed.
+- Keeps row counts and column names only; row values and file names are
+  dropped as soon as they arrive. At most 25 tables and 10 buckets, 4
+  requests at a time, 25-second budget.
+- Test: `node scripts/test-supabase-exposure.ts` (fake project, no network) and
+  `node scripts/test-supabase-recorded.ts` (responses recorded from a real
+  hosted project on 2026-12-27, replayed).
 
 ## Live simulations
 

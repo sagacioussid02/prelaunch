@@ -17,7 +17,7 @@
 
 import { runScan, scanProgress } from "./scanner.ts";
 import { getScan, saveScan } from "./store.ts";
-import type { HostPlan, ScanMode, ScanResult } from "./checks/types.ts";
+import type { HostPlan, OwnershipProof, ScanMode, ScanResult } from "./checks/types.ts";
 
 /**
  * In-process deadline. Kept under the routes' `maxDuration` (300s) and
@@ -39,6 +39,8 @@ export async function startScanJob(
     hostPlan?: HostPlan;
     /** Sent only to the scanned origin (lib/originheaders.ts); never persisted. */
     originHeaders?: Record<string, string>;
+    /** Ownership proof for a full scan (lib/ownership.ts) */
+    ownership?: OwnershipProof;
   } = {},
 ): Promise<{ done: Promise<ScanResult | null> }> {
   const deadlineMs = opts.deadlineMs ?? SCAN_DEADLINE_MS;
@@ -85,6 +87,7 @@ export async function startScanJob(
   const scan = runScan(url, mode, id, onProgress, {
     hostPlan: opts.hostPlan,
     originHeaders: opts.originHeaders,
+    ownership: opts.ownership,
   }).then(
     (result) => ({ ok: true as const, result }),
     (err: unknown) => ({ ok: false as const, err }),

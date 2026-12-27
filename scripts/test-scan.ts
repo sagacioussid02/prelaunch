@@ -115,7 +115,7 @@ async function main() {
     `score=${passive.score} grade=${passive.grade} findings=${passive.findings.length} mode=${passive.mode}`,
   );
   const fullOnly = passive.findings.filter((f) =>
-    ["client-bundle-secrets", "supabase-anon-exposed", "unprotected-api"].includes(f.checkId),
+    ["client-bundle-secrets", "supabase-anon-exposed", "supabase-data-exposure", "unprotected-api"].includes(f.checkId),
   );
   if (fullOnly.length) {
     console.error("FAIL: full-only checks ran in passive mode");

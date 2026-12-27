@@ -43,7 +43,9 @@ import {
   VERIFICATION_PATH,
   VERIFICATION_TIMEOUT_MS,
   generateSecret,
+  proveOwnership,
   verificationBodyMatches,
+  type OwnershipResult,
 } from "./ownership.ts";
 import {
   computeRegression,
@@ -597,4 +599,25 @@ export async function verifyDomainOwnership(
   m.domainVerified = true;
   await save(m);
   return { verified: true, reason: "verified" };
+}
+
+/**
+ * Ownership proof for a site-owner scan of `target` (the Supabase data
+ * exposure test needs it): some domain-verified monitor for the same
+ * origin whose claim token is still published on the site right now.
+ * See proveOwnership in lib/ownership.ts. Never throws.
+ */
+export async function confirmSiteOwnership(target: string): Promise<OwnershipResult> {
+  let monitors: StoredMonitor[];
+  try {
+    monitors = await listStoredMonitors();
+  } catch {
+    return { ok: false, reason: "could not read monitors" };
+  }
+  return proveOwnership(normalizeUrl(target), monitors, async (url) => {
+    const res = await fetchWithTimeout(url, VERIFICATION_TIMEOUT_MS, {
+      headers: { "User-Agent": "PreLaunchCheck/0.1 (ownership verification)" },
+    });
+    return { status: res.status, body: await res.text().catch(() => "") };
+  });
 }

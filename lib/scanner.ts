@@ -10,7 +10,7 @@
  * F, never is.
  */
 
-import type { Check, CheckOutcome, CheckProgress, Finding, HostPlan, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
+import type { Check, CheckOutcome, CheckProgress, Finding, HostPlan, OwnershipProof, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
 import { CheckNotRun } from "./checks/types.ts";
 import { registry } from "./checks/index.ts";
 import { closeSession, getBrowserAvailability } from "./checks/browser.ts";
@@ -157,6 +157,11 @@ export interface RunScanOptions {
    * protection bypass (lib/originheaders.ts). Never stored in the result.
    */
   originHeaders?: Record<string, string>;
+  /**
+   * Ownership proof for this scan (lib/ownership.ts). Only kept in a full
+   * scan; the Supabase data exposure test refuses to run without it.
+   */
+  ownership?: OwnershipProof;
 }
 
 export async function runScan(
@@ -188,6 +193,8 @@ async function runScanAt(
     target,
     mode,
     ...(opts.hostPlan ? { hostPlan: opts.hostPlan } : {}),
+    // Ownership only counts in a full scan; a passive scan never carries it.
+    ...(opts.ownership && mode === "full" ? { ownership: opts.ownership } : {}),
     cache: new Map(),
     scanId: id,
     screenshots: [],

@@ -27,7 +27,7 @@ function check(name: string, ok: boolean, detail = "") {
 
 // --- A ------------------------------------------------------------------------
 const ownerOnly = registry.filter((c) => !c.modes.includes("passive"));
-check("A1 there are owner-only checks", ownerOnly.length === 4, ownerOnly.map((c) => c.id).join(", "));
+check("A1 there are owner-only checks", ownerOnly.length === 5, ownerOnly.map((c) => c.id).join(", "));
 check("A2 skippedChecks(passive) lists exactly them", skippedChecks("passive").map((c) => c.id).join() === ownerOnly.map((c) => c.id).join());
 const progress = scanProgress("passive");
 const skipped = progress.filter(isOwnerOnlySkip);
