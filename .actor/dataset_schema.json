@@ -5,20 +5,21 @@
     "overview": {
       "title": "Overview",
       "transformation": {
-        "fields": ["url", "status", "ready", "grade", "score", "blockers", "warnings", "info", "scanType", "error", "checkedAt"]
+        "fields": ["url", "status", "ready", "grade", "score", "blockers", "warnings", "info", "scanType", "agentSummary", "error", "checkedAt"]
       },
       "display": {
         "component": "table",
         "properties": {
           "url": { "label": "Site", "format": "link" },
           "status": { "label": "Status", "format": "text" },
-          "ready": { "label": "Launch-ready", "format": "boolean" },
+          "ready": { "label": "Ready", "format": "boolean" },
           "grade": { "label": "Grade", "format": "text" },
           "score": { "label": "Score", "format": "number" },
           "blockers": { "label": "Blockers", "format": "number" },
           "warnings": { "label": "Warnings", "format": "number" },
           "info": { "label": "Info", "format": "number" },
           "scanType": { "label": "Scan", "format": "text" },
+          "agentSummary": { "label": "Agent summary", "format": "text" },
           "error": { "label": "Error", "format": "text" },
           "checkedAt": { "label": "Checked", "format": "date" }
         }

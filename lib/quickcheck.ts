@@ -83,12 +83,28 @@ export async function prepareTarget(raw: unknown): Promise<{ url: string; host: 
  * typo'd URL is reported as such instead of graded.
  */
 export async function runQuickCheck(url: string): Promise<QuickCheckResult> {
+  // The public API's response shape stays as it was: no summaries field.
+  const { summaries: _summaries, ...result } = await runCheckSet(url, quickChecks(), "api");
+  return result;
+}
+
+export interface CheckSetResult extends QuickCheckResult {
+  /** One-line summaries some checks write (ctx.summaries), by check id. */
+  summaries: Record<string, string>;
+}
+
+/**
+ * Runs any set of passive checks against a prepared target with the same
+ * runner, timeouts and grading as a full scan. Shared by the quick check
+ * and the Apify Actor's agent readiness scan.
+ */
+export async function runCheckSet(url: string, checks: Check[], idPrefix: string): Promise<CheckSetResult> {
   const started = Date.now();
   const ctx: ScanContext = {
     target: url,
     mode: "passive",
     cache: new Map(),
-    scanId: `api-${started.toString(36)}`,
+    scanId: `${idPrefix}-${started.toString(36)}`,
     screenshots: [],
   };
 
@@ -99,7 +115,6 @@ export async function runQuickCheck(url: string): Promise<QuickCheckResult> {
     throw new QuickCheckInputError(422, "the site did not respond; check the URL and that it is publicly reachable");
   }
 
-  const checks = quickChecks();
   const runs = await Promise.all(checks.map((c) => runOne(c, ctx)));
 
   const rank = { blocker: 0, warning: 1, info: 2 } as const;
@@ -128,6 +143,7 @@ export async function runQuickCheck(url: string): Promise<QuickCheckResult> {
       ...(runs[i].reason ? { reason: runs[i].reason } : {}),
     })),
     findings,
+    summaries: { ...(ctx.summaries ?? {}) },
     checkedAt: new Date(started).toISOString(),
     durationMs: Date.now() - started,
   };

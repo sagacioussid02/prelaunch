@@ -5,25 +5,27 @@
  * with fakes (scripts/test-apify-actor.ts). main.ts wires the real SDK in.
  *
  * Billing rules (see docs/apify-listing.md):
- *   - one charge per finished scan: event "quick-scan" or "full-scan"
+ *   - one charge per finished scan: event "quick-scan", "full-scan" or
+ *     "agent-scan"
  *   - nothing is charged for a URL that is invalid, refused by the SSRF
  *     guard, or doesn't answer; it gets an error item instead
  *   - a scan only starts while the run's spending limit still covers it
  *     (counting scans already in flight), so a run never overspends
  */
 
-export type ScanType = "quick" | "full";
+export type ScanType = "quick" | "full" | "agent";
 
 export const SCAN_EVENTS: Record<ScanType, string> = {
   quick: "quick-scan",
   full: "full-scan",
+  agent: "agent-scan",
 };
 
 /** Hard cap on URLs per run, so one run can't hammer the scanner. */
 export const MAX_URLS_PER_RUN = 100;
 /** Quick scans are a few GETs each; full scans drive a headless browser. */
-export const DEFAULT_CONCURRENCY: Record<ScanType, number> = { quick: 5, full: 1 };
-export const MAX_CONCURRENCY: Record<ScanType, number> = { quick: 10, full: 2 };
+export const DEFAULT_CONCURRENCY: Record<ScanType, number> = { quick: 5, full: 1, agent: 5 };
+export const MAX_CONCURRENCY: Record<ScanType, number> = { quick: 10, full: 2, agent: 10 };
 
 export interface ActorOptions {
   /** Raw URL strings as given, de-duplicated, in input order. */
@@ -70,8 +72,8 @@ export function parseInput(raw: unknown): ActorOptions {
   if (unique.length === 0) throw new ActorInputError("give at least one URL in urls");
 
   const scanType = input.scanType ?? "quick";
-  if (scanType !== "quick" && scanType !== "full") {
-    throw new ActorInputError('scanType must be "quick" or "full"');
+  if (scanType !== "quick" && scanType !== "full" && scanType !== "agent") {
+    throw new ActorInputError('scanType must be "quick", "full" or "agent"');
   }
 
   let concurrency = DEFAULT_CONCURRENCY[scanType];
@@ -113,6 +115,8 @@ export interface ScanItem {
   findings: Array<{ checkId: string; severity: string; title: string; location: string; fix: string; fixLink?: string }>;
   partial?: string;
   forecast?: unknown;
+  /** Agent scan only: what an AI agent finds, e.g. "Has llms.txt · missing Markdown". */
+  agentSummary?: string;
   screenshots?: Array<{ name: string; label: string; url: string }>;
   checkedAt: string;
   durationMs: number;
@@ -215,8 +219,27 @@ export async function runActor(opts: ActorOptions, deps: ActorDeps): Promise<Run
   return summary;
 }
 
+/**
+ * On the Apify platform with pay-per-event pricing, an event that has no
+ * price in Console is charged at $0. Returns an error message when the
+ * chosen scan's event isn't priced, so the Actor stops instead of scanning
+ * for free; null when it's fine to go on (priced, not PPE, or local).
+ */
+export function unpricedEvent(
+  scanType: ScanType,
+  pricing: { isPayPerEvent: boolean; perEventPrices: Record<string, number | undefined> },
+  atHome: boolean,
+): string | null {
+  if (!atHome || !pricing.isPayPerEvent) return null;
+  const event = SCAN_EVENTS[scanType];
+  const price = pricing.perEventPrices[event];
+  if (typeof price === "number" && price > 0) return null;
+  return `The ${scanType} scan isn't available on this Actor yet. Choose the quick or full scan.`;
+}
+
 export function statusMessage(s: RunSummary): string {
-  const parts = [`Scanned ${s.scanned} of ${s.requested} site(s): ${s.ready} launch-ready, ${s.notReady} not ready`];
+  const label = s.scanType === "agent" ? "agent-ready" : "launch-ready";
+  const parts = [`Scanned ${s.scanned} of ${s.requested} site(s): ${s.ready} ${label}, ${s.notReady} not ready`];
   if (s.errors) parts.push(`${s.errors} could not be scanned (not charged)`);
   if (s.notScannedBudget.length) parts.push(`${s.notScannedBudget.length} skipped at the spending limit`);
   if (s.notScannedOverCap.length) parts.push(`${s.notScannedOverCap.length} over the ${MAX_URLS_PER_RUN}-URL cap`);

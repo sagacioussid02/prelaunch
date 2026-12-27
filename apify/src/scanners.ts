@@ -9,6 +9,11 @@
  *          (load, mobile, accessibility, performance, links, journeys) and
  *          the launch-traffic forecast. Owner-only checks are listed as
  *          not run, as in the website report.
+ *   agent  lib/checks/agents.ts — can an AI agent read and find its way
+ *          around the site: bot challenge, robots.txt rules for ChatGPT,
+ *          Claude and Perplexity agents, llms.txt, llms-full.txt, Markdown
+ *          for agents, JSON-LD and an MCP card. The same two checks the
+ *          Agent 500 index and the website report use. A few GETs, seconds.
  *
  * Both refuse private, local and unresolvable hosts (lib/ssrf.ts) and
  * throw ScanInputError, which the core reports without charging, when the
@@ -17,7 +22,8 @@
 
 import { randomUUID } from "node:crypto";
 import { cachedGet, type ScanContext } from "../../lib/checks/types.ts";
-import { prepareTarget, QuickCheckInputError, runQuickCheck } from "../../lib/quickcheck.ts";
+import { agentChecks } from "../../lib/checks/agents.ts";
+import { prepareTarget, QuickCheckInputError, runCheckSet, runQuickCheck } from "../../lib/quickcheck.ts";
 import { OWNER_ONLY_REASON, runScan } from "../../lib/scanner.ts";
 import { getShot } from "../../lib/store.ts";
 import { ScanInputError, type ScanItem, type ScanType } from "./core.ts";
@@ -58,6 +64,44 @@ export async function quickScan(inputUrl: string): Promise<ScanItem> {
     info: r.summary.info,
     checks: r.checks,
     findings: r.findings,
+    checkedAt: r.checkedAt,
+    durationMs: r.durationMs,
+  };
+}
+
+/**
+ * Agent readiness scan. These checks never raise blockers (a site can
+ * launch without llms.txt), so "ready" here means agent-ready: every check
+ * ran and nothing stops an agent getting in (no warnings: no bot challenge,
+ * no robots.txt block on user or search agents, readable without JS).
+ * Missing llms.txt, Markdown or JSON-LD are info findings and lower the
+ * score without failing readiness.
+ */
+export async function agentScan(inputUrl: string): Promise<ScanItem> {
+  const url = await target(inputUrl);
+  let r;
+  try {
+    r = await runCheckSet(url, agentChecks, "apify-agent");
+  } catch (err) {
+    if (err instanceof QuickCheckInputError) throw new ScanInputError(err.message);
+    throw err;
+  }
+  const allRan = r.checks.every((c) => c.outcome === "passed" || c.outcome === "issues");
+  const agentSummary = r.summaries["agent-discovery"];
+  return {
+    inputUrl,
+    url: r.url,
+    scanType: "agent",
+    status: "done",
+    grade: r.grade,
+    score: r.score,
+    ready: allRan && r.summary.blockers === 0 && r.summary.warnings === 0,
+    blockers: r.summary.blockers,
+    warnings: r.summary.warnings,
+    info: r.summary.info,
+    checks: r.checks,
+    findings: r.findings,
+    ...(agentSummary ? { agentSummary } : {}),
     checkedAt: r.checkedAt,
     durationMs: r.durationMs,
   };
@@ -122,5 +166,5 @@ export async function fullScan(
 
 export function makeScanner(storeShot?: StoreShot) {
   return (scanType: ScanType, url: string, opts: { includeScreenshots: boolean }): Promise<ScanItem> =>
-    scanType === "full" ? fullScan(url, { ...opts, storeShot }) : quickScan(url);
+    scanType === "full" ? fullScan(url, { ...opts, storeShot }) : scanType === "agent" ? agentScan(url) : quickScan(url);
 }

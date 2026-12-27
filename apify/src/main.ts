@@ -6,7 +6,7 @@
 
 import "./env.ts"; // must stay first: sets up env before lib/ loads
 import { Actor, log } from "apify";
-import { ActorInputError, parseInput, runActor, statusMessage } from "./core.ts";
+import { ActorInputError, parseInput, runActor, statusMessage, unpricedEvent } from "./core.ts";
 import { makeScanner } from "./scanners.ts";
 
 await Actor.init();
@@ -22,6 +22,16 @@ try {
 }
 
 const charging = Actor.getChargingManager();
+
+// An event with no price in Console is charged at $0 by the SDK. Until
+// "agent-scan" is priced on the Store, refuse agent scans instead of
+// running them for free.
+const pricing = charging.getPricingInfo();
+const unpriced = unpricedEvent(opts.scanType, pricing, Actor.isAtHome());
+if (unpriced) {
+  await Actor.fail(unpriced);
+}
+
 const kv = await Actor.openKeyValueStore();
 
 log.info(`Prelaunch ${opts.scanType} scan of ${opts.urls.length} site(s)`);

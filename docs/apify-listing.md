@@ -10,6 +10,7 @@ Prices: $0.03 per quick scan and $0.09 per full scan, as set in Apify Console an
 | --- | --- | --- |
 | Quick | `lib/quickcheck.ts`: exposed `.env`, public source maps, security headers | 1 to 5 s per site |
 | Full | `runScan(url, "passive")`: every anonymous Prelaunch check, including the headless-browser simulations, SEO basics and the launch-traffic forecast, plus screenshots | 5 to 60 s per site |
+| Agent | `lib/checks/agents.ts` through `runCheckSet`: AI agent access (bot challenge, robots.txt for user and search agents, text without JS) and discovery (llms.txt, llms-full.txt, Markdown, JSON-LD, MCP card) | 1 to 5 s per site |
 
 Both refuse private, local and unresolvable hosts (`lib/ssrf.ts`), and both report an invalid or unreachable URL as an error item without charging for it.
 
@@ -19,6 +20,7 @@ Both refuse private, local and unresolvable hosts (`lib/ssrf.ts`), and both repo
 | --- | --- | --- | --- |
 | `quick-scan` (primary) | Quick scan | $0.03 | $30 |
 | `full-scan` | Full scan | $0.09 | $90 |
+| `agent-scan` | Agent readiness scan | $0.02 (proposed, not live) | $20 |
 
 Also in the Console's "Actor pricing" step:
 
@@ -33,11 +35,22 @@ Why these numbers:
 - **Full:** a real browser, 13 checks, screenshots and the traffic forecast. $0.09 leaves $0.072 before compute, which stays comfortably positive even for a 60-second run at 2 GB.
 - **Compute is the unknown.** Platform cost per scan depends on the memory the user picks (default 2 GB) and how slow the target site is. After the first test runs on Apify, check each run's usage cost in Console against these prices before publishing.
 
+## Adding the agent scan (2026-12-26)
+
+The agent readiness scan is a third `scanType` in the same Actor, not a new Actor, so it shares the Store page, reviews and run history.
+
+Before it can be used, add the event in Apify Console: Actor > Publication > Monetization > add event `agent-scan`, title "Agent readiness scan", price $0.02 (proposed). Why $0.02: it's about six read-only GETs with no browser, lighter than the quick scan, and sits under it so people can scan a whole client or competitor list cheaply. Apify keeps 20%, leaving $0.016 before compute.
+
+Until `agent-scan` has a price, the Actor refuses agent scans on the platform with a clear message (`unpricedEvent` in `apify/src/core.ts`), because the SDK charges an unpriced event at $0. So merging first is safe: nothing runs free.
+
+After merging: rebuild the Actor in Console (the Store README updates with the build), add the `agent-scan` price, then run one agent scan on your own site and check the run cost.
+
 ## Code-side billing rules (already built)
 
 - One `Actor.charge()` per finished scan, after its result is saved.
 - A scan starts only while the run's maximum cost still covers it, counting scans already in flight, so a run never overspends. URLs left over are listed in the run's `OUTPUT` and not charged.
-- Up to 100 URLs per run; quick scans 5 at a time (max 10), full scans 1 at a time (max 2).
+- Up to 100 URLs per run; quick and agent scans 5 at a time (max 10), full scans 1 at a time (max 2).
+- A scan type whose event has no price in Console is refused on the platform, so it can't run free.
 
 ## Publishing steps (Sidd)
 

@@ -1,6 +1,6 @@
-# Prelaunch: Launch-Readiness Scan
+# Prelaunch: Launch-Readiness and AI Agent Readiness Scan
 
-Find the things that should block a launch before your users (or attackers) do. Give this Actor one or more public website URLs and get back a grade, a launch-ready yes/no, and every finding with a one-line fix.
+Find the things that should block a launch before your users (or attackers) do, and check whether AI agents like ChatGPT, Claude and Perplexity can read your site. Give this Actor one or more public website URLs and get back a grade, a ready yes/no, and every finding with a one-line fix.
 
 It runs the same checks as [Prelaunch](https://github.com/sagacioussid02/prelaunch), built for Vercel and Next.js apps but useful on any public site.
 
@@ -21,6 +21,13 @@ It runs the same checks as [Prelaunch](https://github.com/sagacioussid02/prelaun
 - a launch-traffic forecast for your hosting
 - desktop, tablet and mobile screenshots
 
+**Agent readiness scan** (seconds, no browser): can an AI agent acting for a person read your site and find its way around?
+
+- **Agent access:** the home page isn't a bot challenge, has real text without JavaScript, and robots.txt lets user-triggered agents (ChatGPT-User, Claude-User, Perplexity-User) and AI search crawlers (OAI-SearchBot, Claude-SearchBot, PerplexityBot) in. Blocking AI *training* crawlers is your call and is never flagged.
+- **Agent discovery:** `llms.txt` (and whether it has links), `llms-full.txt`, a Markdown version for agents (`Accept: text/markdown` or a Markdown alternate link), JSON-LD structured data, and an MCP server card at `/.well-known/mcp.json` when the page mentions MCP.
+
+These are the same checks behind The Agent 500, a monthly index of 500 top SaaS sites. Good for auditing a client list, tracking competitors, or checking your own site after a change.
+
 Every check is passive: read-only requests, no logins, no form submissions, nothing that changes the site. Private, local and internal addresses are refused.
 
 ## How much it costs
@@ -31,6 +38,7 @@ You pay per finished scan, nothing else:
 | --- | --- |
 | `quick-scan` | $0.03 per site |
 | `full-scan` | $0.09 per site |
+| `agent-scan` | $0.02 per site |
 
 URLs that are invalid, private or don't respond are reported in the results and **not charged**. Set a maximum cost on the run and the Actor stops starting new scans once the next one wouldn't fit.
 
@@ -46,9 +54,9 @@ URLs that are invalid, private or don't respond are reported in the results and 
 | Field | What it does |
 | --- | --- |
 | `urls` | Sites to scan, up to 100 per run. Duplicates are scanned once. |
-| `scanType` | `quick` (default) or `full`. |
+| `scanType` | `quick` (default), `full` or `agent`. |
 | `includeScreenshots` | Full scans: save screenshots to the run's key-value store (default on). |
-| `maxConcurrency` | Sites scanned at once: up to 10 for quick (default 5), up to 2 for full (default 1). |
+| `maxConcurrency` | Sites scanned at once: up to 10 for quick and agent (default 5), up to 2 for full (default 1). |
 
 ## Output
 
@@ -83,7 +91,8 @@ One dataset item per URL:
 }
 ```
 
-- `ready` is `true` only when there are no blockers and every check ran.
+- `ready` is `true` only when there are no blockers and every check ran. For the agent scan it means agent-ready: every check ran and nothing keeps agents out (no bot challenge, no robots.txt block on user or search agents, readable without JavaScript). A missing `llms.txt`, Markdown version or JSON-LD lowers the score but doesn't fail readiness.
+- Agent scans add `agentSummary`, one line on what an agent finds, for example `Has llms.txt, structured data · missing llms-full.txt, Markdown`.
 - `grade` runs A+ to F: the score starts at 100 and loses 15 per blocker, 5 per warning and 1 per info finding.
 - A URL that couldn't be scanned gets `"status": "error"` and an `error` message instead.
 - The run's `OUTPUT` record sums it up: how many were scanned, ready, not ready, errored or skipped.
@@ -98,6 +107,16 @@ curl -s -X POST \
   -H "Content-Type: application/json" \
   -d '{"urls":["https://your-app.vercel.app"]}' \
   | jq -e 'all(.[]; .ready)'
+```
+
+To check a list of sites for AI agent readiness:
+
+```bash
+curl -s -X POST \
+  "https://api.apify.com/v2/acts/whispery_artemisia~prelaunchapi/run-sync-get-dataset-items?token=$APIFY_TOKEN" \
+  -H "Content-Type: application/json" \
+  -d '{"urls":["https://stripe.com","https://linear.app"],"scanType":"agent"}' \
+  | jq '.[] | {url, ready, score, agentSummary}'
 ```
 
 AI agents can call it through the [Apify MCP server](https://mcp.apify.com) like any other Actor: give it a URL and read back `ready`, `blockers` and `findings`.
