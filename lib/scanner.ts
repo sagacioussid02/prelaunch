@@ -17,6 +17,7 @@ import { closeSession, getBrowserAvailability } from "./checks/browser.ts";
 import { metaFor } from "./checks/meta.ts";
 import { assertSafeHostname } from "./ssrf.ts";
 import { runWithOriginHeaders } from "./originheaders.ts";
+import { detectStack } from "./fixes/stack.ts";
 
 export const CHECK_TIMEOUT_MS = 15_000;
 export const TOTAL_BUDGET_MS = 45_000;
@@ -238,6 +239,8 @@ async function runScanAt(
   }
 
   const { score, grade: gradeLetter } = grade(findings);
+  // "Fix it for me": the fix prompts name files for the site's stack.
+  const stack = detectStack(ctx.cache.get(target + "/"));
   const finishedMs = Date.now();
 
   return {
@@ -253,6 +256,7 @@ async function runScanAt(
     grade: gradeLetter,
     ...(partial ? { partial } : {}),
     ...(ctx.forecast ? { forecast: ctx.forecast } : {}),
+    stack,
     findings,
     checkTimings,
     progress,

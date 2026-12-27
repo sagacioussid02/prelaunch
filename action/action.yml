@@ -30,6 +30,22 @@ inputs:
     description: How long to wait for the scan to finish.
     required: false
     default: "6"
+  fix-pr:
+    description: 'Open (and keep updating) one pull request that fixes the config findings Prelaunch can fix safely: security headers, robots.txt, sitemap, llms.txt, an Open Graph image and the 404 page. "true" or "false". Needs "contents: write" and "pull-requests: write".'
+    required: false
+    default: "false"
+  fix-pr-root:
+    description: Folder of the app in a monorepo (e.g. apps/web), for fix-pr. Found by itself when only one folder has a next.config.
+    required: false
+    default: ""
+  fix-prompts:
+    description: Add a ready-to-paste fix prompt under each blocker in the PR comment ("true" or "false").
+    required: false
+    default: "true"
+  fix-tool:
+    description: Coding tool the fix prompts are worded for: claude-code, cursor, lovable or v0.
+    required: false
+    default: claude-code
   prelaunch-url:
     description: Prelaunch server to use.
     required: false
@@ -48,6 +64,8 @@ outputs:
     description: Link to the full report.
   scan-id:
     description: Prelaunch scan id.
+  fix-pr-url:
+    description: Link to the fix pull request, when fix-pr opened or updated one.
 
 runs:
   using: node24

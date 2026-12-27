@@ -14,6 +14,7 @@
  */
 
 import type { SurgeForecast } from "../surge/model.ts";
+import type { SiteStack } from "../fixes/stack.ts";
 
 export type Severity = "blocker" | "warning" | "info";
 export type ScanMode = "passive" | "full";
@@ -198,6 +199,8 @@ export interface ScanResult {
   partial?: string;
   /** Launch traffic forecast (lib/surge/model.ts), when that check ran */
   forecast?: SurgeForecast;
+  /** What the site is built with, read from its home page (lib/fixes/stack.ts); older results lack it */
+  stack?: SiteStack;
   /** Set when status is "failed" */
   error?: string;
 }
