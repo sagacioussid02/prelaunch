@@ -16,6 +16,7 @@ import {
   type Agent500Data,
 } from "@/lib/agent500";
 import { siteUrl } from "@/lib/siteurl";
+import Agent500Sponsor from "../../components/Agent500Sponsor";
 
 /** Re-render at most hourly, so a paid year that ends drops its page within the hour. */
 export const revalidate = 3600;
@@ -165,7 +166,11 @@ export default async function Agent500SitePage({ params }: { params: Promise<{ d
         <div className="code"><span>{embed.markdown}</span></div>
       </div>
 
-      <p className="muted" style={{ marginTop: 32, fontSize: 13 }}>
+      <div style={{ marginTop: 32 }}>
+        <Agent500Sponsor />
+      </div>
+
+      <p className="muted" style={{ marginTop: 8, fontSize: 13 }}>
         Grades: A is 85 and up, B 70 to 84, C 55 to 69, D 40 to 54, F below 40. &ldquo;Agent Ready&rdquo; means grade A or B.
         Scores come from automated public checks and can miss things on unusual setups, such as an llms.txt on a separate
         docs host the home page does not link. Want the full launch audit?{" "}
