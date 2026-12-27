@@ -14,6 +14,7 @@
  */
 
 import type { SurgeForecast } from "../surge/model.ts";
+import type { SiteStack } from "../fixes/stack.ts";
 
 export type Severity = "blocker" | "warning" | "info";
 export type ScanMode = "passive" | "full";
@@ -212,11 +213,14 @@ export interface ScanResult {
   partial?: string;
   /** Launch traffic forecast (lib/surge/model.ts), when that check ran */
   forecast?: SurgeForecast;
+  /** What the site is built with, read from its home page (lib/fixes/stack.ts); older results lack it */
+  stack?: SiteStack;
   /** Set when status is "failed" */
   error?: string;
 }
 
 import { assertSafeHostname, MAX_REDIRECT_HOPS } from "../ssrf.ts";
+import { headersForUrl } from "../originheaders.ts";
 
 /** Fetch with a hard per-request timeout.
  *
@@ -249,6 +253,16 @@ export async function fetchWithTimeout(
     }
     await assertSafeHostname(parsed.hostname);
 
+    // Headers allowed for the scanned origin only (lib/originheaders.ts),
+    // decided per hop so a redirect to another origin never carries them.
+    const extra = headersForUrl(current);
+    let hopInit = init;
+    if (Object.keys(extra).length) {
+      const merged = new Headers(init.headers);
+      for (const [k, v] of Object.entries(extra)) merged.set(k, v);
+      hopInit = { ...init, headers: merged };
+    }
+
     let res: Response | undefined;
     // Retry once on transient network failure: a request can race onto a
     // keep-alive socket the server/proxy just closed ("other side closed").
@@ -258,7 +272,7 @@ export async function fetchWithTimeout(
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
       try {
         res = await fetch(current, {
-          ...init,
+          ...hopInit,
           signal: ctrl.signal,
           redirect: "manual",
         });

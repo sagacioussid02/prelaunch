@@ -52,6 +52,56 @@ Prelaunch Pro. Add it as the repository secret `PRELAUNCH_API_KEY`:
 
 `id-token: write` isn't needed with a key.
 
+## Fix it for me: fix prompts and a fix pull request
+
+Each blocker in the PR comment comes with a fix prompt to paste into your
+coding tool, written for the app's stack and the exact URL or header. Pick
+the tool with `fix-tool` (`claude-code`, `cursor`, `lovable` or `v0`), or
+turn the prompts off with `fix-prompts: false`. The report page has a prompt
+for every finding.
+
+With `fix-pr: true`, Prelaunch also opens one pull request that fixes the
+config findings it can fix safely:
+
+| Finding | Fix |
+| --- | --- |
+| Missing HSTS, X-Frame-Options, X-Content-Type-Options, Referrer-Policy, Permissions-Policy | `vercel.json` `headers` for every path (merged into the file you have), or `public/_headers` on Netlify |
+| No robots.txt | `app/robots.ts` (Next.js App Router) or `public/robots.txt` |
+| No sitemap.xml | `app/sitemap.ts` listing your static pages (Next.js App Router) |
+| No llms.txt | `public/llms.txt` with your site's title, summary and pages |
+| No Open Graph tags | `app/opengraph-image.tsx` (Next.js 14 or later, App Router) |
+| Default 404 page | `app/not-found.tsx` or `pages/404.tsx` |
+
+It never overwrites a file that exists, leaves headers alone when
+`next.config` already sets them (so they stay in one place), and doesn't
+write a Content-Security-Policy, which needs your site's own sources; the
+report's fix prompt covers that one. On a pull request's preview the fix PR
+goes into that PR's branch; on other deployments, into the default branch.
+It uses one branch, `prelaunch/fixes-<branch>`, updates the same PR on later
+runs, pushes nothing when the fixes haven't changed, and doesn't reopen a fix
+PR you closed. Fork PRs are skipped.
+
+```yaml
+permissions:
+  id-token: write
+  pull-requests: write
+  contents: write        # fix-pr pushes the prelaunch/fixes-… branch
+
+jobs:
+  scan:
+    if: github.event.deployment_status.state == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: sagacioussid02/prelaunch/action@main
+        with:
+          fix-pr: true
+          # fix-pr-root: apps/web   # monorepos with more than one Next.js app
+```
+
+GitHub only lets the workflow's token open pull requests when **Allow GitHub
+Actions to create and approve pull requests** is on (Settings > Actions >
+General). Without it the scan still runs and the step logs a warning.
+
 ## Scanning a URL you choose
 
 ```yaml
@@ -85,11 +135,16 @@ GitHub repository needed.
 | `comment` | `true` | Post or update the PR comment. |
 | `github-token` | `github.token` | Used to find the PR and write the comment. |
 | `timeout-minutes` | `6` | How long to wait for the scan (1 to 30). |
+| `fix-pr` | `false` | Open or update one pull request with the config fixes above. Needs `contents: write` and `pull-requests: write`. |
+| `fix-pr-root` | | The app's folder in a monorepo, e.g. `apps/web`. |
+| `fix-prompts` | `true` | A fix prompt under each blocker in the PR comment. |
+| `fix-tool` | `claude-code` | Tool the prompts are worded for: `claude-code`, `cursor`, `lovable`, `v0`. |
 | `prelaunch-url` | `https://prelaunch-check.vercel.app` | Prelaunch server. |
 
 ## Outputs
 
-`grade`, `score`, `blockers`, `warnings`, `report-url`, `scan-id`.
+`grade`, `score`, `blockers`, `warnings`, `report-url`, `scan-id`, and
+`fix-pr-url` when a fix pull request was opened or updated.
 
 ## Limits
 

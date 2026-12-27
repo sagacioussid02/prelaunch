@@ -34,7 +34,14 @@ export async function startScanJob(
   url: string,
   mode: ScanMode,
   id: string,
-  opts: { deadlineMs?: number; hostPlan?: HostPlan; ownership?: OwnershipProof } = {},
+  opts: {
+    deadlineMs?: number;
+    hostPlan?: HostPlan;
+    /** Sent only to the scanned origin (lib/originheaders.ts); never persisted. */
+    originHeaders?: Record<string, string>;
+    /** Ownership proof for a full scan (lib/ownership.ts) */
+    ownership?: OwnershipProof;
+  } = {},
 ): Promise<{ done: Promise<ScanResult | null> }> {
   const deadlineMs = opts.deadlineMs ?? SCAN_DEADLINE_MS;
   const placeholder: ScanResult = {
@@ -77,7 +84,11 @@ export async function startScanJob(
     timer = setTimeout(() => resolve("deadline"), deadlineMs);
   });
 
-  const scan = runScan(url, mode, id, onProgress, { hostPlan: opts.hostPlan, ownership: opts.ownership }).then(
+  const scan = runScan(url, mode, id, onProgress, {
+    hostPlan: opts.hostPlan,
+    originHeaders: opts.originHeaders,
+    ownership: opts.ownership,
+  }).then(
     (result) => ({ ok: true as const, result }),
     (err: unknown) => ({ ok: false as const, err }),
   );

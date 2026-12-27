@@ -93,7 +93,23 @@ export function sanitizeCode(text, max = 120) {
 
 const plural = (n, word) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-export function renderSummary({ result, reportUrl, failOn }) {
+/** Text inside a fenced code block: no fence can break out of it. */
+export function fenceSafe(text, max = 4000) {
+  let s = String(text ?? "").replace(/\r/g, "").replace(/`{3,}/g, "''").replace(/~{3,}/g, "--");
+  if (s.length > max) s = s.slice(0, max - 1) + "…";
+  return s;
+}
+
+/**
+ * "Fix it for me" extras for the summary: fixPrompts maps a finding's
+ * "checkId|title|location" to its prompt (from GET /api/report/{id}?format=fixes);
+ * fixPr is the fix pull request openFixPr made, if any.
+ */
+export function fixKey(f) {
+  return `${f?.checkId}|${f?.title}|${f?.location}`;
+}
+
+export function renderSummary({ result, reportUrl, failOn, fixPrompts, fixToolName, fixPr }) {
   const counts = countBySeverity(result.findings);
   const incomplete = incompleteChecks(result.progress);
   const failed = shouldFail(counts, failOn);
@@ -109,6 +125,18 @@ export function renderSummary({ result, reportUrl, failOn }) {
     lines.push("", "**Blockers**");
     for (const f of blockers.slice(0, 10)) {
       lines.push(`- **${sanitize(f.title)}** at \`${sanitizeCode(f.location)}\`: ${sanitize(f.fix, 200)}`);
+      const prompt = fixPrompts?.[fixKey(f)];
+      if (prompt) {
+        lines.push(
+          `  <details><summary>Fix prompt${fixToolName ? ` for ${sanitize(fixToolName, 30)}` : ""}</summary>`,
+          "",
+          "  ```text",
+          ...fenceSafe(prompt).split("\n").map((l) => `  ${l}`),
+          "  ```",
+          "",
+          "  </details>",
+        );
+      }
     }
     if (blockers.length > 10) lines.push(`- …and ${blockers.length - 10} more in the report`);
   }
@@ -120,6 +148,10 @@ export function renderSummary({ result, reportUrl, failOn }) {
   }
   if (incomplete.length) {
     lines.push("", `${plural(incomplete.length, "check")} didn't finish, so this grade is partial.`);
+  }
+  if (fixPr?.url && fixPr.number) {
+    const n = fixPr.plan?.changes?.reduce((a, c) => a + c.findings.length, 0) ?? 0;
+    lines.push("", `🛠️ Prelaunch ${fixPr.status === "opened" ? "opened" : "updated"} [#${Number(fixPr.number)}](${fixPr.url}) with fixes for ${plural(n, "finding")}.`);
   }
   lines.push("", `[Full report](${reportUrl})`);
   lines.push(

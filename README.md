@@ -236,6 +236,11 @@ deploy itself (`lib/mcpserver.ts`, `app/api/mcp/route.ts`):
   `wait_seconds` (default 45, max 240) and sends progress notifications;
   if the scan is still running it returns a `scanId`.
 - `get_scan_result { scanId }`: reads a full scan; no scan quota used.
+- `get_fixes { scanId, tool?, scope? }`: "Fix it for me". A ready-to-apply
+  fix prompt per finding, written for the site's stack and for `tool`
+  (`claude-code` by default, `cursor`, `lovable`, `v0`); `scope` is
+  `blocker`, `warning` (default: blockers and warnings) or `all`. The agent
+  applies them, deploys and calls `full_scan` again. No scan quota used.
 
 Tiers (`lib/mcpauth.ts`; every number overridable with
 `PRELAUNCH_MCP_<TIER>_<TOOL>`, e.g. `PRELAUNCH_MCP_PRO_FULL_SCAN=50`):
