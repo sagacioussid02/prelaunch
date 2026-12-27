@@ -118,6 +118,11 @@ tools category)
 >   progress while it runs.
 > - **get_scan_result**: reads a full scan by id, for agents that don't want
 >   to wait.
+> - **get_fixes**: a ready-to-apply fix for each finding of a full scan,
+>   written for the site's stack (Next.js, Vite, Nuxt, SvelteKit or Astro;
+>   Vercel, Netlify or Cloudflare; Lovable and v0 projects): the file or
+>   setting to change, the exact header, URL or element, and how to check it
+>   worked. The agent applies them, deploys and runs full_scan again.
 >
 > Scans are passive: Prelaunch only loads public pages and files the way a
 > visitor's browser would. It never submits forms or logs in, and the quick

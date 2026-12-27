@@ -3,8 +3,10 @@
 // summary via the GITHUB_OUTPUT / GITHUB_STEP_SUMMARY files, GitHub's REST
 // API through fetch.
 import { appendFileSync, readFileSync } from "node:fs";
+import { FixPrError, ghRaw, openFixPr } from "./fixpr.mjs";
 import {
   COMMENT_MARKER,
+  fixKey,
   looksLikeProtectedVercel,
   parseFailOn,
   prNumberFromEvent,
@@ -142,6 +144,25 @@ async function waitForScan(base, statusPath, deadline) {
   throw new Error("timed out waiting for the scan; raise timeout-minutes or try again");
 }
 
+const FIX_TOOL_NAMES = { cursor: "Cursor", "claude-code": "Claude Code", lovable: "Lovable", v0: "v0" };
+
+/** Fix prompt per blocker from the Prelaunch server; null when it has none (older server, error). */
+async function fetchFixPrompts(base, id, tool) {
+  try {
+    const res = await fetch(`${base}/api/report/${encodeURIComponent(id)}?format=fixes&scope=blocker&tool=${encodeURIComponent(tool)}`, {
+      signal: AbortSignal.timeout(15_000),
+    });
+    if (!res.ok || !(res.headers.get("content-type") ?? "").includes("application/json")) return null;
+    const body = await res.json();
+    if (!Array.isArray(body?.fixes)) return null;
+    const out = {};
+    for (const f of body.fixes) if (typeof f?.prompt === "string") out[fixKey(f)] = f.prompt;
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 async function run() {
   const failOn = parseFailOn(input("fail-on"));
   const base = (input("prelaunch-url") || "https://prelaunch-check.vercel.app").replace(/\/$/, "");
@@ -193,7 +214,38 @@ async function run() {
   if (!res.ok) throw new Error(`could not read the scan result: HTTP ${res.status}`);
   const result = await res.json();
 
-  const summary = renderSummary({ result, reportUrl, failOn });
+  // "Fix it for me": fix prompts for the blockers, and the fix PR.
+  const token = input("github-token");
+  const repo = process.env.GITHUB_REPOSITORY;
+  let api = null;
+  let pr = null;
+  let prError = null;
+  if (token && repo) {
+    api = gh(token);
+    pr = await findPrNumber(api, repo, ctx).catch((err) => {
+      prError = err;
+      return null;
+    });
+  }
+  const fixTool = input("fix-tool") || "claude-code";
+  const fixPrompts = input("fix-prompts") === "false" ? null : await fetchFixPrompts(base, started.id, fixTool);
+  let fixPr = null;
+  if (input("fix-pr") === "true") {
+    if (!api) log.warning("fix-pr needs github-token and GITHUB_REPOSITORY");
+    else {
+      try {
+        fixPr = await openFixPr({ req: ghRaw(token), repo, pr, result, targetUrl: target.url, reportUrl, root: input("fix-pr-root") });
+        if (fixPr.url) log.info(`fix PR #${fixPr.number}: ${fixPr.status} (${fixPr.url})`);
+        else log.info(`fix PR: ${fixPr.status} (${fixPr.reason})`);
+        for (const s of fixPr.plan?.skipped ?? []) log.info(`fix PR left out "${s.title}": ${s.reason}`);
+      } catch (err) {
+        log.warning(`could not open the fix pull request: ${err instanceof FixPrError ? err.message : err?.message ?? err}`);
+      }
+    }
+  }
+  if (fixPr?.url) setOutput("fix-pr-url", fixPr.url);
+
+  const summary = renderSummary({ result, reportUrl, failOn, fixPrompts, fixToolName: fixPrompts ? FIX_TOOL_NAMES[fixTool] ?? fixTool : undefined, fixPr });
   setOutput("grade", result.grade);
   setOutput("score", result.score);
   setOutput("blockers", summary.counts.blocker);
@@ -203,12 +255,9 @@ async function run() {
     `grade ${result.grade} (${result.score}/100): ${summary.counts.blocker} blockers, ${summary.counts.warning} warnings`,
   );
 
-  const token = input("github-token");
-  const repo = process.env.GITHUB_REPOSITORY;
-  if (input("comment") !== "false" && token && repo) {
+  if (input("comment") !== "false" && api) {
     try {
-      const api = gh(token);
-      const pr = await findPrNumber(api, repo, ctx);
+      if (prError) throw prError;
       if (pr) log.info(`PR #${pr}: comment ${await upsertComment(api, repo, pr, summary.markdown)}`);
       else log.info("no open pull request for this commit; skipped the comment");
     } catch (err) {

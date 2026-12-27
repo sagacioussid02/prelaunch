@@ -60,6 +60,12 @@ export default function ReportShell({
       }
       const target = document.getElementById(btn.dataset.copyTarget ?? "");
       if (!target) return;
+      // "Fix it with AI": the tool button also shows that tool's prompt.
+      if (btn.dataset.fxShow) {
+        const block = btn.closest(".pl-fx");
+        block?.querySelectorAll<HTMLElement>("[data-fx-prompt]").forEach((el) => (el.hidden = el.id !== btn.dataset.fxShow));
+        block?.querySelectorAll<HTMLElement>("[data-fx-show]").forEach((el) => el.setAttribute("aria-pressed", String(el === btn)));
+      }
       flash(btn, (await copy(target.textContent ?? "")) ? (btn.dataset.copied ?? "Copied") : "Copy failed");
     };
     document.addEventListener("click", onClick);

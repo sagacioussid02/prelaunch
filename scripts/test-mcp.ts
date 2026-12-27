@@ -7,7 +7,7 @@
  *   key → 402 / 403; the gateway secret → gateway, 403 when wrong, 503
  *   when the env var is unset. A non-key Authorization header (a gateway's
  *   own token) is ignored, not an error.
- * - Protocol: initialize, tools/list (three tools with input schemas and
+ * - Protocol: initialize, tools/list (four tools with input schemas and
  *   read-only annotations), tool calls answered as tool results; GET and
  *   DELETE → 405; oversize body → 413; bad JSON → 400.
  * - quick_scan: a leaky fixture gets the .env blocker and is not ready; a
@@ -17,6 +17,8 @@
  * - full_scan: free and pro limits; a real passive scan of a fixture,
  *   stored, with progress notifications and a report URL; wait_seconds=0
  *   returns "running" and get_scan_result polls it to "done".
+ * - get_fixes: a fix prompt per blocker of the stored scan, worded for the
+ *   chosen tool, pointing back to full_scan; bad ids refused.
  * - Bridge: forwards to /api/mcp with the gateway secret (calls land on
  *   the gateway tier even when the subscriber sends an Authorization
  *   header), answers 503 when unconfigured and refuses plain http
@@ -254,7 +256,7 @@ try {
   check("protocol: instructions name the tier", /Your tier: free/.test(free.getInstructions() ?? ""));
   const tools = (await free.listTools()).tools;
   const names = tools.map((t) => t.name).sort().join(",");
-  check("tools/list: quick_scan, full_scan, get_scan_result", names === "full_scan,get_scan_result,quick_scan", names);
+  check("tools/list: quick_scan, full_scan, get_scan_result, get_fixes", names === "full_scan,get_fixes,get_scan_result,quick_scan", names);
   const quickTool = tools.find((t) => t.name === "quick_scan");
   check("tools/list: quick_scan takes a required url", !!quickTool && (quickTool.inputSchema.required ?? []).includes("url"));
   check("tools/list: scans are marked read-only", tools.every((t) => t.annotations?.readOnlyHint === true));
@@ -323,6 +325,17 @@ try {
   check("get_scan_result: non-id refused", bogus.isError === true);
   const unknown = (await otherIp.callTool({ name: "get_scan_result", arguments: { scanId: "00000000-0000-4000-8000-000000000000" } })) as ToolResult;
   check("get_scan_result: unknown id → tool error", unknown.isError === true);
+
+  // get_fixes: a prompt per finding of the stored scan, no quota
+  const fixes = (await otherIp.callTool({ name: "get_fixes", arguments: { scanId: fs1.scanId, tool: "cursor", scope: "blocker" } })) as ToolResult;
+  const fx = fixes.structuredContent ?? {};
+  check("get_fixes: a prompt for the .env blocker",
+    !fixes.isError && fx.tool === "get_fixes" && fx.fixTool === "cursor" && Array.isArray(fx.fixes) && fx.fixes.length >= 1 &&
+      fx.fixes.every((f: any) => f.severity === "blocker" && typeof f.prompt === "string" && f.prompt.includes(fs1.url.replace(/\/$/, ""))),
+    firstText(fixes));
+  check("get_fixes: says to rescan with full_scan", /full_scan/.test(firstText(fixes)) && typeof fx.next === "string");
+  const fixesBogus = (await otherIp.callTool({ name: "get_fixes", arguments: { scanId: "nope" } })) as ToolResult;
+  check("get_fixes: non-id refused", fixesBogus.isError === true);
 
   // ----- pro tier: wait_seconds=0 returns a scanId to poll -----
   pinnedIp = "198.51.100.9";
