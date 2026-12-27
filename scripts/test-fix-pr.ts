@@ -198,6 +198,7 @@ async function runAction(inputs: Record<string, string> = {}) {
   await fs.writeFile(outPath, "");
   const all = { "prelaunch-url": base, "github-token": "gh-token", "fail-on": "never", "fix-pr": "true", ...inputs };
   const env: NodeJS.ProcessEnv = {
+    NODE_ENV: "test",
     PATH: process.env.PATH ?? "",
     GITHUB_EVENT_NAME: "deployment_status",
     GITHUB_EVENT_PATH: eventPath,

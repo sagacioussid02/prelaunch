@@ -179,7 +179,7 @@ const byPath = (plan: { changes: Array<{ path: string; content: string }> }) => 
   check("fixture: sitemap.ts", A.sitemapTemplate({ ts: true, routes: ["/", "/pricing"] }) === fx("sitemap.ts"));
   check("fixture: not-found.tsx", A.notFoundTemplate() === fx("not-found.tsx"));
   check("fixture: opengraph-image.tsx", A.ogImageTemplate({ title: 'Acme "Co"', description: "Invoices in a minute." }) === fx("opengraph-image.tsx"));
-  check("fixture: opengraph-image-plain.tsx (no description)", A.ogImageTemplate({ title: "Acme" }) === fx("opengraph-image-plain.tsx"));
+  check("fixture: opengraph-image-plain.tsx (no description)", A.ogImageTemplate({ title: "Acme", description: "" }) === fx("opengraph-image-plain.tsx"));
 }
 {
   // next.config already sets headers; existing robots.ts; JS project; src/app
@@ -227,7 +227,7 @@ const byPath = (plan: { changes: Array<{ path: string; content: string }> }) => 
   const r = A.mergeVercelHeaders('{ "routes": [] }', [{ key: "X-Frame-Options", value: "SAMEORIGIN" }]);
   check("vercel.json with routes left alone", !!r.error && !r.content);
   check("vercel.json with comments left alone", !!A.mergeVercelHeaders('{ // hi\n }', []).error);
-  check("vercel.json created when missing", JSON.parse(A.mergeVercelHeaders(undefined, [{ key: "A", value: "b" }]).content).headers[0].headers[0].key === "A");
+  check("vercel.json created when missing", JSON.parse(A.mergeVercelHeaders(undefined, [{ key: "A", value: "b" }]).content ?? "{}").headers[0].headers[0].key === "A");
   check("root: repo root app", A.findAppRoot(["package.json", "next.config.js", "examples/x/next.config.js"]) === "");
   check("root: the one nested app", A.findAppRoot(["package.json", "apps/web/next.config.ts", "packages/ui/index.ts"]) === "apps/web");
   check("root: several apps → ambiguous", A.findAppRoot(["package.json", "apps/web/next.config.ts", "apps/docs/next.config.mjs"]) === null);

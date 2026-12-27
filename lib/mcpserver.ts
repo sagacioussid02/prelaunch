@@ -398,7 +398,8 @@ async function getFixes(
       "Apply each prompt's change, deploy, then call full_scan on the same URL to confirm the findings are gone." +
       (auto ? ` ${auto} of them can also be fixed by a pull request from Prelaunch's GitHub Action (fix-pr: true).` : "")
     : `Nothing to fix for ${scan.url} (${describeFixScope(scope)}).`;
-  return toolOk(summary, { tool: "get_fixes", ...result, reportUrl, next: "After deploying the fixes, call full_scan on the same URL to confirm." });
+  const { tool: fixTool, ...rest } = result;
+  return toolOk(summary, { tool: "get_fixes", fixTool, ...rest, reportUrl, next: "After deploying the fixes, call full_scan on the same URL to confirm." });
 }
 
 function tierNote(tier: McpTier): string {

@@ -330,7 +330,7 @@ try {
   const fixes = (await otherIp.callTool({ name: "get_fixes", arguments: { scanId: fs1.scanId, tool: "cursor", scope: "blocker" } })) as ToolResult;
   const fx = fixes.structuredContent ?? {};
   check("get_fixes: a prompt for the .env blocker",
-    !fixes.isError && fx.tool === "cursor" && Array.isArray(fx.fixes) && fx.fixes.length >= 1 &&
+    !fixes.isError && fx.tool === "get_fixes" && fx.fixTool === "cursor" && Array.isArray(fx.fixes) && fx.fixes.length >= 1 &&
       fx.fixes.every((f: any) => f.severity === "blocker" && typeof f.prompt === "string" && f.prompt.includes(fs1.url.replace(/\/$/, ""))),
     firstText(fixes));
   check("get_fixes: says to rescan with full_scan", /full_scan/.test(firstText(fixes)) && typeof fx.next === "string");

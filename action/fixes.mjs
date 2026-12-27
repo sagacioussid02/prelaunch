@@ -61,6 +61,11 @@ export function fixBranchName(baseRef) {
  * the only folder with a next.config. null when several apps make it
  * ambiguous.
  */
+/**
+ * @param {string[]} tree
+ * @param {string} [explicit]
+ * @returns {string | null}
+ */
 export function findAppRoot(tree, explicit) {
   const paths = new Set(tree);
   if (explicit) return String(explicit).replace(/^\.?\/+|\/+$/g, "");
@@ -139,7 +144,12 @@ export function staticRoutes(repo, max = 200) {
   return [...out].sort((a, b) => (a === "/" ? -1 : b === "/" ? 1 : a.localeCompare(b))).slice(0, max);
 }
 
-/** Merge headers into vercel.json text for every path. { content } or { error }. */
+/**
+ * Merge headers into vercel.json text for every path. { content } or { error }.
+ * @param {string | null | undefined} text
+ * @param {Array<{ key: string, value: string }>} headers
+ * @returns {{ content?: string, added?: string[], error?: string }}
+ */
 export function mergeVercelHeaders(text, headers) {
   let config = {};
   let indent = 2;
@@ -246,6 +256,7 @@ export default function ${name}() {
 `;
 }
 
+/** @param {{ title: string, description?: string }} opts */
 export function ogImageTemplate({ title, description }) {
   return `import { ImageResponse } from "next/og";
 
@@ -329,6 +340,9 @@ export function siteInfoFromHtml(html) {
  * - files: contents of the paths filesToRead() named, keyed by path relative to root
  * - root: the app's directory ("" for the repository root), or null when ambiguous
  * - site: { title, description, homepage, host } (host: the scanned site's host, from result.stack)
+ * @param {{ findings: any[], tree: string[], files?: Record<string, string>, root?: string | null,
+ *   site?: { title?: string, description?: string, homepage?: string, host?: string } }} opts
+ * @returns {{ changes: Array<{ path: string, content: string, kind: string, findings: string[], note?: string }>, skipped: Array<{ title: string, reason: string }> }}
  */
 export function planConfigFixes({ findings, tree, files = {}, root = "", site = {} }) {
   const changes = [];
