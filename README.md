@@ -77,7 +77,9 @@ which ones anyone on the internet can read.
 - Keeps row counts and column names only; row values and file names are
   dropped as soon as they arrive. At most 25 tables and 10 buckets, 4
   requests at a time, 25-second budget.
-- Test: `node scripts/test-supabase-exposure.ts` (fake project, no network).
+- Test: `node scripts/test-supabase-exposure.ts` (fake project, no network) and
+  `node scripts/test-supabase-recorded.ts` (responses recorded from a real
+  hosted project on 2026-12-27, replayed).
 
 ## Live simulations
 
