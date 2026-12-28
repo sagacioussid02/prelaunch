@@ -172,6 +172,10 @@ async function dnsRun(target: string, fake: import("../lib/checks/commercial.ts"
   const shared = await dnsRun("https://acme.vercel.app", { mx: async () => [], txt: async () => [] });
   check("E5 shared host not run", shared.outcome === "not_run");
   c.setDnsForTests(null);
+  check("E6 NXDOMAIN on the site's own domain is a failed lookup", !c.isNoRecord("ENOTFOUND", "acme.com", "acme.com"));
+  check("E7 NXDOMAIN on _dmarc means no record", c.isNoRecord("ENOTFOUND", "_dmarc.acme.com", "acme.com"));
+  check("E8 ENODATA means no record", c.isNoRecord("ENODATA", "acme.com", "acme.com"));
+  check("E9 timeout is never no record", !c.isNoRecord("ETIMEOUT", "_dmarc.acme.com", "acme.com"));
 }
 
 // --- F. packs ---------------------------------------------------------------------------

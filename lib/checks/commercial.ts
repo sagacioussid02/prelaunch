@@ -482,21 +482,32 @@ export interface DnsLookups {
   txt(domain: string): Promise<string[]>;
 }
 
-const NO_RECORD = new Set(["ENODATA", "ENOTFOUND", "NXDOMAIN"]);
+/**
+ * Error codes that mean "no such record" for a name. ENODATA: the name
+ * exists without that record type. ENOTFOUND (NXDOMAIN) counts only below
+ * the site's own domain (_dmarc.<domain> is normally absent): the site's
+ * domain itself serves a page, so NXDOMAIN there means the lookup failed,
+ * not that the records are missing, and the check reports "didn't run"
+ * instead of telling the owner their email is broken. Exported for tests.
+ */
+export function isNoRecord(code: string | undefined, name: string, domain: string): boolean {
+  if (code === "ENODATA") return true;
+  return (code === "ENOTFOUND" || code === "NXDOMAIN") && name !== domain;
+}
 
-function realDns(): DnsLookups {
+function realDns(domain: string): DnsLookups {
   const resolver = new Resolver({ timeout: 3000, tries: 2 });
-  const quiet = async <T>(p: Promise<T[]>): Promise<T[]> => {
+  const quiet = async <T>(name: string, p: Promise<T[]>): Promise<T[]> => {
     try {
       return await p;
     } catch (err) {
-      if (NO_RECORD.has((err as NodeJS.ErrnoException).code ?? "")) return [];
+      if (isNoRecord((err as NodeJS.ErrnoException).code, name, domain)) return [];
       throw err;
     }
   };
   return {
-    mx: async (d) => (await quiet(resolver.resolveMx(d))).map((r) => r.exchange),
-    txt: async (d) => (await quiet(resolver.resolveTxt(d))).map((parts) => parts.join("")),
+    mx: async (d) => (await quiet(d, resolver.resolveMx(d))).map((r) => r.exchange),
+    txt: async (d) => (await quiet(d, resolver.resolveTxt(d))).map((parts) => parts.join("")),
   };
 }
 
@@ -516,7 +527,7 @@ const emailDnsCheck: Check = {
   async run(ctx) {
     const domain = emailDomain(new URL(ctx.target).hostname);
     if (!domain) throw new CheckNotRun("The site is on a shared hosting address, so there's no email domain of its own to check.");
-    const d = dns ?? realDns();
+    const d = dns ?? realDns(domain);
     let mx: string[], txt: string[], dmarc: string[];
     try {
       [mx, txt, dmarc] = await Promise.all([d.mx(domain), d.txt(domain), d.txt(`_dmarc.${domain}`)]);
