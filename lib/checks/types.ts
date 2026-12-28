@@ -172,6 +172,24 @@ export interface Finding {
   why?: string;
 }
 
+/**
+ * Check packs (issue: commercial and agent readiness packs). A pack is a
+ * named group of checks with its own score, shown beside the launch grade
+ * rather than folded into it, so adding a pack never moves an existing
+ * launch grade, verdict, monitor alert or badge. Checks without a pack are
+ * the core launch checks.
+ */
+export type PackId = "commercial";
+
+export interface PackResult {
+  /** Display name, e.g. "Commercial readiness" */
+  name: string;
+  /** Same 100-minus-penalties score as the launch grade, over this pack's findings only */
+  score: number;
+  grade: string;
+  findings: Finding[];
+}
+
 export interface Check {
   id: string;
   /** Display name for the report */
@@ -184,6 +202,8 @@ export interface Check {
   modes: ScanMode[];
   /** Override the runner's default per-check timeout (browser simulations are slower) */
   timeoutMs?: number;
+  /** Pack this check belongs to; its findings are scored there, not in the launch grade */
+  pack?: PackId;
   run(ctx: ScanContext): Promise<Finding[]>;
 }
 
@@ -213,6 +233,12 @@ export interface ScanResult {
   partial?: string;
   /** Launch traffic forecast (lib/surge/model.ts), when that check ran */
   forecast?: SurgeForecast;
+  /**
+   * Check packs that ran, each with its own score and findings. Their
+   * findings are NOT in `findings` above and never count toward `score`,
+   * `grade` or the launch verdict. Older stored results lack it.
+   */
+  packs?: Partial<Record<PackId, PackResult>>;
   /** What the site is built with, read from its home page (lib/fixes/stack.ts); older results lack it */
   stack?: SiteStack;
   /** Set when status is "failed" */

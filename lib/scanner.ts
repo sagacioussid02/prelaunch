@@ -10,7 +10,7 @@
  * F, never is.
  */
 
-import type { Check, CheckOutcome, CheckProgress, Finding, HostPlan, OwnershipProof, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
+import type { Check, CheckOutcome, CheckProgress, Finding, HostPlan, OwnershipProof, PackId, PackResult, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
 import { CheckNotRun } from "./checks/types.ts";
 import { registry } from "./checks/index.ts";
 import { closeSession, getBrowserAvailability } from "./checks/browser.ts";
@@ -39,6 +39,30 @@ export function grade(findings: Finding[]): { score: number; grade: string } {
     score >= 70 ? "C" :
     score >= 60 ? "D" : "F";
   return { score, grade };
+}
+
+export const PACK_NAMES: Record<PackId, string> = {
+  commercial: "Commercial readiness",
+};
+
+/**
+ * Groups pack findings by pack and scores each pack with the same formula
+ * as the launch grade. A pack appears when at least one of its checks ran,
+ * even with no findings (score 100). Exported for tests.
+ */
+export function buildPacks(ran: Check[], findings: Finding[]): Partial<Record<PackId, PackResult>> {
+  const packs: Partial<Record<PackId, PackResult>> = {};
+  const rank = { blocker: 0, warning: 1, info: 2 } as const;
+  for (const c of ran) {
+    if (!c.pack || packs[c.pack]) continue;
+    const ids = new Set(ran.filter((x) => x.pack === c.pack).map((x) => x.id));
+    const list = findings
+      .filter((f) => ids.has(f.checkId))
+      .sort((a, b) => rank[a.severity] - rank[b.severity] || a.checkId.localeCompare(b.checkId));
+    const { score, grade: letter } = grade(list);
+    packs[c.pack] = { name: PACK_NAMES[c.pack], score, grade: letter, findings: list };
+  }
+  return packs;
 }
 
 export function normalizeUrl(input: string): string {
@@ -225,7 +249,11 @@ async function runScanAt(
     }),
   ).finally(() => closeSession(ctx));
 
-  const findings = results.flatMap((r) => r.findings);
+  // Pack findings are scored on their own and kept out of the launch grade.
+  const packOf = new Map(eligible.map((c) => [c.id, c.pack]));
+  const all = results.flatMap((r) => r.findings);
+  const findings = all.filter((f) => !packOf.get(f.checkId));
+  const packs = buildPacks(eligible, all);
   const checkTimings: Record<string, number> = {};
   eligible.forEach((c, i) => {
     checkTimings[c.id] = results[i].ms;
@@ -263,6 +291,7 @@ async function runScanAt(
     grade: gradeLetter,
     ...(partial ? { partial } : {}),
     ...(ctx.forecast ? { forecast: ctx.forecast } : {}),
+    ...(Object.keys(packs).length ? { packs } : {}),
     stack,
     findings,
     checkTimings,

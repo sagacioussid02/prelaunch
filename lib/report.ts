@@ -208,6 +208,32 @@ export function forecastHeadline(fc: SurgeForecast): string {
 }
 
 /** The figure a check card leads with: what the check measured, or for the forecast, what it projects. */
+const PACK_BLURB: Record<string, string> = {
+  commercial: "Can this site take money and be trusted with it? Pricing, a way to pay, legal pages, contact, email setup and analytics.",
+};
+
+/**
+ * One section per check pack (ScanResult.packs). Packs have their own score
+ * and never change the launch grade or verdict above, and the copy says so.
+ * Exported for tests.
+ */
+export function packSections(result: ScanResult, startIdx = 0): string {
+  let idx = startIdx;
+  return Object.entries(result.packs ?? {})
+    .map(([id, pack]) => {
+      if (!pack) return "";
+      const color = GRADE_COLORS[pack.grade] ?? "#9ca3af";
+      const body = pack.findings.length
+        ? pack.findings.map((f) => findingCard(f, idx++)).join("\n")
+        : `<p class="pl-empty">Nothing to fix here.</p>`;
+      return `
+  <h2 id="pack-${esc(id)}">${esc(pack.name)} <span class="count" style="background:${color};color:#fff">${esc(pack.grade)} · ${pack.score}</span></h2>
+  <p class="sub">${esc(PACK_BLURB[id] ?? "")} Scored on its own: it doesn&rsquo;t change your launch grade above.</p>
+  ${body}`;
+    })
+    .join("\n");
+}
+
 function headlineFor(p: CheckProgress, result?: ScanResult): string | undefined {
   if (p.summary) return p.summary;
   if (p.id === "surge-forecast" && result?.forecast && checkOutcome(p) && checkOutcome(p) !== "not_run" && checkOutcome(p) !== "failed") {
@@ -556,6 +582,8 @@ export function renderReportBody(
       ? `<p class="pl-empty">No issues found in the checks that ran.</p>`
       : `<p class="pl-empty">No issues found. Ship it. 🚀</p>`
     : sections}
+
+  ${packSections(result, idx)}
 
   <div class="pl-actions"><a class="pl-btn" href="${esc(opts.baseUrl)}/">↻ Scan another site</a>${
     opts.downloads
