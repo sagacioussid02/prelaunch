@@ -2,10 +2,13 @@ import { NextResponse } from "next/server";
 import { getShot } from "@/lib/store";
 import { getScanChecked as getScan } from "@/lib/scanstatus";
 import { renderChecklist, renderReport } from "@/lib/report";
+import { buildFixes, parseFixTool, type FixScope } from "@/lib/fixes/prompts";
 
 /**
- * GET /api/report/{id}[?format=json|md] — downloadable report. HTML embeds
- * screenshots so it works offline; md is a plain checklist for a developer.
+ * GET /api/report/{id}[?format=json|md|fixes] — downloadable report. HTML embeds
+ * screenshots so it works offline; md is a plain checklist for a developer;
+ * fixes is a fix prompt per finding ("Fix it for me", lib/fixes/prompts.ts),
+ * with ?tool=cursor|claude-code|lovable|v0 and ?scope=blocker|warning|all.
  */
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -25,6 +28,13 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         "Content-Disposition": `attachment; filename="${base}-checklist.md"`,
       },
     });
+  }
+
+  if (format === "fixes") {
+    const q = new URL(req.url).searchParams;
+    const scope = (["blocker", "warning", "all"] as const).find((s) => s === q.get("scope")) as FixScope | undefined;
+    const fixes = buildFixes(result, { tool: parseFixTool(q.get("tool")) ?? "claude-code", scope: scope ?? "all" });
+    return NextResponse.json(fixes);
   }
 
   if (format === "json") {

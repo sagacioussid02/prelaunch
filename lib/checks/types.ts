@@ -14,6 +14,7 @@
  */
 
 import type { SurgeForecast } from "../surge/model.ts";
+import type { SiteStack } from "../fixes/stack.ts";
 
 export type Severity = "blocker" | "warning" | "info";
 export type ScanMode = "passive" | "full";
@@ -56,6 +57,20 @@ export interface ScanContext {
    * report can show numbers, not just "Passed" (issue #64).
    */
   summaries?: Record<string, string>;
+  /**
+   * Set only when the site's ownership was proven for this scan: a
+   * domain-verified monitor for this origin whose claim token is still
+   * published at /.well-known/prelaunch-check.txt (lib/ownership.ts). The
+   * Supabase data exposure test refuses to run without it.
+   */
+  ownership?: OwnershipProof;
+}
+
+export interface OwnershipProof {
+  via: "verified-monitor";
+  monitorId: string;
+  /** When the well-known file was re-checked (ISO time) */
+  checkedAt: string;
 }
 
 export interface Screenshot {
@@ -224,11 +239,14 @@ export interface ScanResult {
    * `grade` or the launch verdict. Older stored results lack it.
    */
   packs?: Partial<Record<PackId, PackResult>>;
+  /** What the site is built with, read from its home page (lib/fixes/stack.ts); older results lack it */
+  stack?: SiteStack;
   /** Set when status is "failed" */
   error?: string;
 }
 
 import { assertSafeHostname, MAX_REDIRECT_HOPS } from "../ssrf.ts";
+import { headersForUrl } from "../originheaders.ts";
 
 /** Fetch with a hard per-request timeout.
  *
@@ -261,6 +279,16 @@ export async function fetchWithTimeout(
     }
     await assertSafeHostname(parsed.hostname);
 
+    // Headers allowed for the scanned origin only (lib/originheaders.ts),
+    // decided per hop so a redirect to another origin never carries them.
+    const extra = headersForUrl(current);
+    let hopInit = init;
+    if (Object.keys(extra).length) {
+      const merged = new Headers(init.headers);
+      for (const [k, v] of Object.entries(extra)) merged.set(k, v);
+      hopInit = { ...init, headers: merged };
+    }
+
     let res: Response | undefined;
     // Retry once on transient network failure: a request can race onto a
     // keep-alive socket the server/proxy just closed ("other side closed").
@@ -270,7 +298,7 @@ export async function fetchWithTimeout(
       const timer = setTimeout(() => ctrl.abort(), timeoutMs);
       try {
         res = await fetch(current, {
-          ...init,
+          ...hopInit,
           signal: ctrl.signal,
           redirect: "manual",
         });

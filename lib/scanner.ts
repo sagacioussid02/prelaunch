@@ -10,12 +10,14 @@
  * F, never is.
  */
 
-import type { Check, CheckOutcome, CheckProgress, Finding, HostPlan, PackId, PackResult, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
+import type { Check, CheckOutcome, CheckProgress, Finding, HostPlan, OwnershipProof, PackId, PackResult, ScanContext, ScanMode, ScanResult } from "./checks/types.ts";
 import { CheckNotRun } from "./checks/types.ts";
 import { registry } from "./checks/index.ts";
 import { closeSession, getBrowserAvailability } from "./checks/browser.ts";
 import { metaFor } from "./checks/meta.ts";
 import { assertSafeHostname } from "./ssrf.ts";
+import { runWithOriginHeaders } from "./originheaders.ts";
+import { detectStack } from "./fixes/stack.ts";
 
 export const CHECK_TIMEOUT_MS = 15_000;
 export const TOTAL_BUDGET_MS = 45_000;
@@ -172,14 +174,40 @@ export function scanProgress(mode: ScanMode): CheckProgress[] {
   return [...initialProgress(mode), ...skipped];
 }
 
+export interface RunScanOptions {
+  hostPlan?: HostPlan;
+  /**
+   * Headers sent only to the scanned origin, e.g. a Vercel deployment's
+   * protection bypass (lib/originheaders.ts). Never stored in the result.
+   */
+  originHeaders?: Record<string, string>;
+  /**
+   * Ownership proof for this scan (lib/ownership.ts). Only kept in a full
+   * scan; the Supabase data exposure test refuses to run without it.
+   */
+  ownership?: OwnershipProof;
+}
+
 export async function runScan(
   rawUrl: string,
   mode: ScanMode,
   id: string,
   onProgress?: (progress: CheckProgress[]) => void,
-  opts: { hostPlan?: HostPlan } = {},
+  opts: RunScanOptions = {},
 ): Promise<ScanResult> {
   const target = normalizeUrl(rawUrl);
+  return runWithOriginHeaders(target, opts.originHeaders, () =>
+    runScanAt(target, mode, id, onProgress, opts),
+  );
+}
+
+async function runScanAt(
+  target: string,
+  mode: ScanMode,
+  id: string,
+  onProgress: ((progress: CheckProgress[]) => void) | undefined,
+  opts: RunScanOptions,
+): Promise<ScanResult> {
   // Fail fast on SSRF targets (loopback/metadata/private). Every individual
   // request is re-validated in cachedGet too; this gives a clean early error.
   await assertSafeHostname(new URL(target).hostname);
@@ -189,6 +217,8 @@ export async function runScan(
     target,
     mode,
     ...(opts.hostPlan ? { hostPlan: opts.hostPlan } : {}),
+    // Ownership only counts in a full scan; a passive scan never carries it.
+    ...(opts.ownership && mode === "full" ? { ownership: opts.ownership } : {}),
     cache: new Map(),
     scanId: id,
     screenshots: [],
@@ -244,6 +274,8 @@ export async function runScan(
   }
 
   const { score, grade: gradeLetter } = grade(findings);
+  // "Fix it for me": the fix prompts name files for the site's stack.
+  const stack = detectStack(ctx.cache.get(target + "/"));
   const finishedMs = Date.now();
 
   return {
@@ -260,6 +292,7 @@ export async function runScan(
     ...(partial ? { partial } : {}),
     ...(ctx.forecast ? { forecast: ctx.forecast } : {}),
     ...(Object.keys(packs).length ? { packs } : {}),
+    stack,
     findings,
     checkTimings,
     progress,

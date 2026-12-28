@@ -39,6 +39,15 @@ export const CHECK_META: Record<string, CheckMeta> = {
       link: "https://supabase.com/docs/guides/api/api-keys",
     },
   },
+  "supabase-data-exposure": {
+    looksFor: "For a site you've verified you own: uses the public Supabase key in your page to try a one-row read on each table your code uses and to list each storage bucket, then names what anyone can read. Only row counts and column names are kept, never the data.",
+    why: "Your public key is in every visitor's browser. Any table or bucket it can read without row-level security is open to the whole internet.",
+    selfCheck: {
+      steps:
+        "In the Supabase dashboard, open Advisors, then Security Advisor, and fix every \"RLS disabled\" or \"policy\" warning. Then, signed out, run `curl \"https://<your-ref>.supabase.co/rest/v1/<table>?select=*&limit=1\" -H \"apikey: <your publishable key>\"` for each table: a private table should answer [] or 401, not a row.",
+      link: "https://supabase.com/docs/guides/database/database-advisors",
+    },
+  },
   "unprotected-api": {
     looksFor: "Calls common API paths without credentials to see which ones answer with data.",
     why: "Open API routes let strangers read or change data without logging in.",

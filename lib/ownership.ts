@@ -20,6 +20,7 @@
  */
 
 import { randomBytes, timingSafeEqual } from "node:crypto";
+import type { OwnershipProof } from "./checks/types.ts";
 
 export const VERIFICATION_PATH = "/.well-known/prelaunch-check.txt";
 export const VERIFICATION_TIMEOUT_MS = 10_000;
@@ -52,4 +53,60 @@ export function cronSecretValid(provided: string | null): boolean {
   const a = Buffer.from(provided);
   const b = Buffer.from(expected);
   return a.length === b.length && timingSafeEqual(a, b);
+}
+
+/* ---- Per-scan ownership proof (Supabase data exposure test) ---------- */
+
+/** The monitor fields ownership proof needs (a StoredMonitor fits). */
+export interface OwnershipCandidate {
+  id: string;
+  url: string;
+  domainVerified?: boolean;
+  verificationToken?: string | null;
+}
+
+export type OwnershipResult =
+  | { ok: true; proof: OwnershipProof }
+  | { ok: false; reason: string };
+
+function originOf(url: string): string | null {
+  try {
+    return new URL(url).origin;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Proves, at scan time, that whoever runs this scan controls `target`:
+ * a monitor for the same origin must already be domain-verified, AND its
+ * current claim token must still be the body of the site's well-known
+ * file right now. The second check means a site that changed hands, or
+ * whose owner took the file down, stops being treated as verified.
+ * Fails closed on any fetch error.
+ */
+export async function proveOwnership(
+  target: string,
+  monitors: OwnershipCandidate[],
+  fetchFile: (url: string) => Promise<{ status: number; body: string }>,
+  now: () => Date = () => new Date(),
+): Promise<OwnershipResult> {
+  const origin = originOf(target);
+  if (!origin) return { ok: false, reason: "invalid site URL" };
+  const candidates = monitors.filter(
+    (m) => m.domainVerified === true && !!m.verificationToken && originOf(m.url) === origin,
+  );
+  if (!candidates.length) return { ok: false, reason: "no domain-verified monitor for this site" };
+  const fetched = new Map<string, { status: number; body: string } | null>();
+  for (const m of candidates) {
+    const fileUrl = `${m.url}${VERIFICATION_PATH}`;
+    if (!fetched.has(fileUrl)) {
+      fetched.set(fileUrl, await fetchFile(fileUrl).catch(() => null));
+    }
+    const res = fetched.get(fileUrl);
+    if (res && res.status === 200 && verificationBodyMatches(res.body, m.verificationToken as string)) {
+      return { ok: true, proof: { via: "verified-monitor", monitorId: m.id, checkedAt: now().toISOString() } };
+    }
+  }
+  return { ok: false, reason: "the verification file no longer matches a verified monitor's claim token" };
 }

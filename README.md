@@ -11,6 +11,7 @@ fixture.
 lib/checks/types.ts    Check/Finding types, fetch cache, HTML helpers, entropy
 lib/checks/secrets.ts  client-bundle-secrets (FULL), exposed-env, sourcemap-leak
 lib/checks/auth.ts     supabase-anon-exposed, unprotected-api, preview-protection (FULL)
+lib/checks/supabase.ts supabase-data-exposure: which Supabase tables/buckets anyone can read (FULL + verified owner)
 lib/checks/headers.ts  security headers + HTTPS enforcement (passive-safe)
 lib/checks/seo.ts      title/meta/OG/robots/sitemap/favicon/404 (passive-safe)
 lib/checks/agents.ts   agent readiness: bot challenges, AI agents in robots.txt, llms.txt, Markdown, JSON-LD, MCP card (passive-safe)
@@ -56,6 +57,29 @@ hidden/                test outputs (sample report)
   Supabase key review, API probing. Prototype gates it behind
   `x-prelaunch-owner-token` == `PRELAUNCH_OWNER_TOKEN`; v2 replaces this
   with the Vercel deploy-hook ownership flow.
+
+### Supabase data exposure test (full mode, verified owners only)
+
+`supabase-data-exposure` goes one step past "an anon key is in the bundle":
+with the site's own public key it tries a one-row read on each table the
+page's code uses (`.from("…")`) and lists each storage bucket, then reports
+which ones anyone on the internet can read.
+
+- It runs only when the scan carries ownership proof: `/api/scan` in full
+  mode re-fetches `/.well-known/prelaunch-check.txt` and requires it to match
+  the claim token of a domain-verified monitor for the same origin
+  (`confirmSiteOwnership` in lib/monitor.ts, `proveOwnership` in
+  lib/ownership.ts). The owner token alone is not enough. Without proof the
+  check shows "didn't run" and sends nothing to Supabase.
+- Read-only: GET/HEAD on the Data API and storage's list call, no RPC.
+  Only an anon JWT or `sb_publishable_` key is used, only to
+  `https://<ref>.supabase.co`, redirects not followed.
+- Keeps row counts and column names only; row values and file names are
+  dropped as soon as they arrive. At most 25 tables and 10 buckets, 4
+  requests at a time, 25-second budget.
+- Test: `node scripts/test-supabase-exposure.ts` (fake project, no network) and
+  `node scripts/test-supabase-recorded.ts` (responses recorded from a real
+  hosted project on 2026-12-27, replayed).
 
 ## Live simulations
 
@@ -244,6 +268,11 @@ deploy itself (`lib/mcpserver.ts`, `app/api/mcp/route.ts`):
   `wait_seconds` (default 45, max 240) and sends progress notifications;
   if the scan is still running it returns a `scanId`.
 - `get_scan_result { scanId }`: reads a full scan; no scan quota used.
+- `get_fixes { scanId, tool?, scope? }`: "Fix it for me". A ready-to-apply
+  fix prompt per finding, written for the site's stack and for `tool`
+  (`claude-code` by default, `cursor`, `lovable`, `v0`); `scope` is
+  `blocker`, `warning` (default: blockers and warnings) or `all`. The agent
+  applies them, deploys and calls `full_scan` again. No scan quota used.
 
 Tiers (`lib/mcpauth.ts`; every number overridable with
 `PRELAUNCH_MCP_<TIER>_<TOOL>`, e.g. `PRELAUNCH_MCP_PRO_FULL_SCAN=50`):
